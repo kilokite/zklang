@@ -1,0 +1,35 @@
+// 05: 全链路编译期执行 (comptime)：编译期调纯函数、编译期断言、embedJson 静态打包、编译期校验正则与 JSON
+
+pure fn factorial(n: i64): i64 {
+  if n <= 1 {
+    return 1
+  }
+  n * factorial(n - 1)
+}
+
+comptime const FACT_6 = factorial(6)
+comptime const CONFIG_RAW = embedJson("./sample_config.json")
+
+comptime {
+  assert(FACT_6 == 720, "6! 必须等于 720")
+}
+
+fn main() {
+  print(`编译期计算 6! = ${FACT_6}`)
+  assertEq(FACT_6, 720)
+
+  // 编译期静态打包进二进制的 JSON 配置文件，零磁盘读取！
+  const cfg = json.parse(CONFIG_RAW) catch json`{}`
+  assertEq(cfg.getStr("app"), "zk-showcase")
+  assertEq(cfg.getInt("version"), 1)
+  assert(cfg.getBool("fast"))
+
+  // 编译期校验的正则与 JSON 标记模板
+  const dateRe = re`^\d{4}-\d{2}-\d{2}$`
+  assert(dateRe.isMatch("2026-12-20"))
+  assert(!dateRe.isMatch("2026/12/20"))
+
+  const meta = json`{"lang":"zk","comptime":true}`
+  assertEq(meta.getStr("lang"), "zk")
+  print("05_comptime_embed OK")
+}

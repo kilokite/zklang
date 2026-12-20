@@ -1,0 +1,45 @@
+// 12: 函数式集合全家桶 + 短路循环融合 (.any/.all/.find/.count/.first/.last/.sort/.unique/.flatMap/.zip)
+
+fn main() {
+  const nums = [5, 1, 9, 2, 5, 3, 9, 4]
+
+  // 1. 排序与去重
+  const sorted = nums.sort()
+  assertEq(sorted[0], 1)
+  assertEq(sorted[7], 9)
+
+  const uniq = nums.unique().sort()
+  assertEq(uniq.len, 6)
+  assertEq(uniq.first() ?? -1, 1)
+  assertEq(uniq.last() ?? -1, 9)
+
+  // 2. 短路零开销循环融合（单循环直接提前 break，零中间数组分配！）
+  const hasBigEven = nums.filter(_ % 2 == 0).map(_ * 10).any(_ >= 40)
+  assert(hasBigEven)
+
+  const allPos = nums.filter(_ > 0).all(_ < 100)
+  assert(allPos)
+
+  const firstOver5 = nums.map(_ * 2).find(_ > 10) ?? -1
+  assertEq(firstOver5, 18)
+
+  const countHigh = nums.map(_ * 2).count(_ >= 10)
+  assertEq(countHigh, 4)
+
+  // 3. flatMap 展平组合
+  const expanded = [1, 2, 3].flatMap(x => [x, x * 10])
+  assertEq(expanded.len, 6)
+  assertEq(expanded.sum(), 66)
+
+  // 4. zip 配对组合
+  const names = ["Alice", "Bob"]
+  const ages = [25, 30]
+  const pairs = names.zip(ages)
+  assertEq(pairs.len, 2)
+  const p0 = pairs[0]
+  assertEq(p0.0, "Alice")
+  assertEq(p0.1, 25)
+
+  print(`集合组合子全部通过: uniq=${uniq}, flatMapSum=${expanded.sum()}`)
+  print("12_functional_collections OK")
+}

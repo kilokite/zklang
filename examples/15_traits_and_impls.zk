@@ -1,0 +1,81 @@
+// 15: Trait / Impl 静态能力约束、默认方法、泛型 Trait 约束 (<T: Describable>)、loop、Option/Result 方法糖
+
+trait Describable {
+  pure fn describe(self): string
+  pure fn tag(self): string => "ENTITY"
+}
+
+struct Dog {
+  name: string,
+  age: i64,
+}
+
+struct Robot {
+  serial: i64,
+  model: string,
+}
+
+impl Describable for Dog {
+  pure fn describe(self): string => `小狗 ${self.name} (${self.age}岁)`
+}
+
+impl Describable for Robot {
+  pure fn describe(self): string => `机器人 ${self.model}#${self.serial}`
+  pure fn tag(self): string => "BOT"
+}
+
+impl Dog {
+  pure fn humanYears(self): i64 => self.age * 7
+}
+
+// 泛型 Trait 约束：编译期全静态单态化，零虚表开销！
+@intent("格式化任何实现了 Describable 的实体卡片")
+pure fn makeCard<T: Describable>(item: T): string => `[${item.tag()}] ${item.describe()}`
+
+fn maybePositive(n: i64): i64? {
+  if n > 0 { Some(n) } else { null }
+}
+
+fn tryDouble(n: i64): i64 ! string {
+  if n < 0 { Err("不能为负") } else { Ok(n * 2) }
+}
+
+fn main() {
+  const dog = Dog { name: "旺财", age: 3 }
+  const bot = Robot { serial: 7, model: "ZK-X" }
+
+  // 1. 静态 Trait 单态化调用 + 默认方法 vs 覆写方法 + 固有 impl 方法
+  assertEq(makeCard(dog), "[ENTITY] 小狗 旺财 (3岁)")
+  assertEq(makeCard(bot), "[BOT] 机器人 ZK-X#7")
+  assertEq(dog.humanYears(), 21)
+
+  // 2. loop 无限循环 + break
+  let acc = 0
+  let i = 1
+  loop {
+    acc += i
+    i += 1
+    if i > 10 {
+      break
+    }
+  }
+  assertEq(acc, 55)
+
+  // 3. Option & Result 便捷方法糖
+  const o1 = maybePositive(9)
+  const o2 = maybePositive(-1)
+  assert(o1.isSome())
+  assert(o2.isNone())
+  assertEq(o1.unwrapOr(0), 9)
+  assertEq(o2.unwrapOr(99), 99)
+
+  const r1 = tryDouble(21)
+  const r2 = tryDouble(-5)
+  assert(r1.isOk())
+  assert(r2.isErr())
+  assertEq(r1.unwrapOr(0), 42)
+  assertEq(r2.unwrapOr(-1), -1)
+
+  print(`Trait+Impl+Loop+Option/Result 全部通过: ${makeCard(bot)}, acc=${acc}`)
+  print("15_traits_and_impls OK")
+}

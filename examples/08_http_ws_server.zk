@@ -1,0 +1,47 @@
+// 08: 真多线程原生 HTTP + WebSocket (RFC 6455) + HTTP/3 帧服务端与客户端端到端自检
+import { http, json, time } from "std"
+
+fn main(): void ! string {
+  const app = http.server(http3: true)
+
+  // 尾随闭包注册动态路径参数路由
+  app.get("/user/:id") { (req) =>
+    const id = req.param("id")
+    http.json(`{"id":"${id}","lang":"zk"}`, status: 200)
+  }
+
+  app.post("/echo") { (req) =>
+    http.text(`echo:${req.body}`, status: 200)
+  }
+
+  // 绑定本地随机空闲端口并在后台线程监听
+  app.startBackground(0)?
+  defer app.stop()
+  const port = app.port()
+  time.sleepMs(50)
+
+  // 1. 真实 TCP HTTP GET 请求校验
+  const res1 = http.get(`http://127.0.0.1:${port}/user/42`)?
+  assertEq(res1.status, 200)
+  const j1 = json.parse(res1.body)?
+  assertEq(j1.getStr("id"), "42")
+  assertEq(j1.getStr("lang"), "zk")
+
+  // 2. 真实 TCP HTTP POST 请求校验
+  const res2 = http.post(`http://127.0.0.1:${port}/echo`, "hello-server")?
+  assertEq(res2.status, 200)
+  assertEq(res2.body, "echo:hello-server")
+  
+  // 3. 真实 RFC 6455 WebSocket 握手与掩码帧往返校验
+  const wsReply = http.wsEchoTest(port, "/ws", "ping-zk")
+  assertEq(wsReply, "zk-ws:ping-zk")
+
+  // 4. RFC 9114 HTTP/3 DATA 帧编码校验
+  const h3Hex = http.h3FrameEncode("hi")
+  // 0x00 (DATA frame) + 0x02 (varint len=2) + 0x68 0x69 ("hi")
+  assertEq(h3Hex, "00026869")
+
+  print(`HTTP/WS/H3 全部通过 (port=${port}, ws=${wsReply}, h3=${h3Hex})`)
+  print("08_http_ws_server OK")
+  Ok(())
+}

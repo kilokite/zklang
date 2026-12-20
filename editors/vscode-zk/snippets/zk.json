@@ -1,0 +1,122 @@
+{
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2:arg}: ${3:i64}): ${4:void} {",
+      "  $0",
+      "}"
+    ],
+    "description": "声明一个 zk 函数"
+  },
+  "Pure Function": {
+    "prefix": "pfn",
+    "body": [
+      "pure fn ${1:name}(${2:x}: ${3:i64}): ${4:i64} => $0"
+    ],
+    "description": "声明一个纯函数（单表达式）"
+  },
+  "Function with AI Intent & Contracts": {
+    "prefix": "intent",
+    "body": [
+      "@intent(\"${1:函数用途说明}\")",
+      "pure fn ${2:name}(${3:x}: ${4:i64}): ${5:i64}",
+      "  requires ${6:x > 0}",
+      "  ensures  ${7:result >= 0}",
+      "{",
+      "  $0",
+      "}"
+    ],
+    "description": "声明带 @intent 与契约的 AI 友好函数"
+  },
+  "Main Entry": {
+    "prefix": "main",
+    "body": [
+      "fn main() {",
+      "  $0",
+      "}"
+    ],
+    "description": "主入口函数"
+  },
+  "Main Entry with Result": {
+    "prefix": "mainr",
+    "body": [
+      "fn main(): void ! string {",
+      "  $0",
+      "  Ok(())",
+      "}"
+    ],
+    "description": "带显式错误传播的主入口函数"
+  },
+  "Struct Declaration": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "  ${2:id}: ${3:i64},",
+      "  ${4:name}: ${5:string},",
+      "}"
+    ],
+    "description": "声明结构体"
+  },
+  "Enum Declaration": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Status} {",
+      "  ${2:Ok},",
+      "  ${3:Failed}(reason: string),",
+      "}"
+    ],
+    "description": "声明代数数据类型枚举 (ADT)"
+  },
+  "Match Expression": {
+    "prefix": "match",
+    "body": [
+      "match ${1:value} {",
+      "  ${2:pattern} => ${3:expr},",
+      "  _ => $0,",
+      "}"
+    ],
+    "description": "穷尽模式匹配表达式"
+  },
+  "Unit Test": {
+    "prefix": "test",
+    "body": [
+      "test \"${1:测试名称}\" {",
+      "  assertEq(${2:actual}, ${3:expected})",
+      "}"
+    ],
+    "description": "声明内置单元测试"
+  },
+  "Trait Declaration": {
+    "prefix": "trait",
+    "body": [
+      "trait ${1:Describable} {",
+      "  fn ${2:label}(self): ${3:string}",
+      "  fn ${4:banner}(self): ${3:string} {",
+      "    $0",
+      "  }",
+      "}"
+    ],
+    "description": "声明 Trait 静态能力接口（支持默认实现）"
+  },
+  "Impl Trait for Struct": {
+    "prefix": "impl",
+    "body": [
+      "impl ${1:TraitName} for ${2:TypeName} {",
+      "  fn ${3:method}(self): ${4:string} {",
+      "    $0",
+      "  }",
+      "}"
+    ],
+    "description": "为类型实现 Trait 或固有方法"
+  },
+  "Micro Benchmark": {
+    "prefix": "bench",
+    "body": [
+      "@bench",
+      "fn bench${1:Name}() {",
+      "  $0",
+      "}"
+    ],
+    "description": "声明微基准测试函数"
+  }
+}

@@ -1,0 +1,76 @@
+// 02: 函数化与组合（|> 管道、>> 函数合成、|?> 铁路错误管道、_ 偏应用、with FBIP 原地复用、零开销循环融合）
+
+type Order = {
+  id: i64,
+  amount: i64,
+  paid: bool,
+}
+
+pure fn multiply(a: i64, b: i64): i64 => a * b
+pure fn addTen(x: i64): i64 => x + 10
+pure fn formatPrice(p: i64): string => `¥${p}`
+
+fn checkPositive(n: i64): i64 ! string {
+  if n <= 0 {
+    return Err("数值必须大于 0")
+  }
+  Ok(n)
+}
+
+fn applyDiscount(n: i64): i64 ! string {
+  Ok((n * 80) / 100)
+}
+
+fn main() {
+  // 1. 占位符偏应用 `_` + 函数合成 `>>`
+  const triple = multiply(_, 3)
+  const pipeline = triple >> addTen >> formatPrice
+  const priceStr = 10 |> pipeline
+  print(`函数合成结果: ${priceStr}`)
+  assertEq(priceStr, "¥40")
+
+  // 2. 数据管道 `|>` + 占位符精准插槽
+  const piped = 7 |> multiply(6, _) |> addTen
+  assertEq(piped, 52)
+  print(`管道结果: ${piped}`)
+
+  // 3. 铁路错误管道 `|?>` + `catch` 兜底
+  const okVal = "250"
+    |> parseInt
+    |?> checkPositive
+    |?> applyDiscount
+    catch (err) => -1
+  assertEq(okVal, 200)
+
+  const errVal = "-5"
+    |> parseInt
+    |?> checkPositive
+    |?> applyDiscount
+    catch (err) => -999
+  assertEq(errVal, -999)
+  print(`铁路管道: ok=${okVal}, err=${errVal}`)
+
+  // 4. 不可变更新 `with` + FBIP 原地复用（o1 后续不再使用，编译期自动原地复用！）
+  const o1 = Order { id: 1, amount: 120, paid: false }
+  const o2 = o1 with { paid: true, amount: 150 }
+  assert(o2.paid)
+  assertEq(o2.amount, 150)
+
+  // 5. 零开销惰性循环融合（在生成的 C11 中融合成单个无中间数组的 for 循环！）
+  const orders = [
+    Order { id: 1, amount: 50, paid: true },
+    Order { id: 2, amount: 200, paid: true },
+    Order { id: 3, amount: 300, paid: false },
+    Order { id: 4, amount: 400, paid: true },
+    Order { id: 5, amount: 500, paid: true },
+  ]
+  const total = orders
+    .filter(_.paid && _.amount > 100)
+    .map(_.amount * 9 / 10)
+    .take(2)
+    .sum()
+  // 200*9/10=180 + 400*9/10=360 = 540
+  assertEq(total, 540)
+  print(`循环融合总计: ${total}`)
+  print("02_functional_pipes OK")
+}

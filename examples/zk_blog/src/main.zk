@@ -1,0 +1,218 @@
+import { http, sqlite, json, time, crypto } from "std"
+import {
+  PostMeta,
+  slugify,
+  estimateReadMinutes,
+  extractExcerpt,
+  isValidEmail,
+  parseIntOr,
+  extractAggInt,
+} from "./models"
+import { hashPassword, signSessionToken, verifySessionToken } from "./auth"
+import { initBlogDatabase } from "./db"
+import { registerPublicRoutes } from "./routes_public"
+import { registerAdminRoutes } from "./routes_admin"
+
+// 编译期静态打包完整前台与管理后台 SPA（零外部文件、零 CDN、单文件部署！）
+comptime const FRONTEND_HTML = embed("web/index.html")
+comptime const ADMIN_HTML = embed("web/admin.html")
+
+@intent("构建并挂载完整的 zk_blog HTTP/WebSocket 应用路由")
+fn createBlogApp(db: SqliteDb): HttpServer {
+  const startMs = time.nowMs()
+  const app = http.server(true)
+
+  // 前台与后台单页应用入口
+  app.get("/", (req) => http.html(FRONTEND_HTML, 200))
+  app.get("/admin", (req) => http.html(ADMIN_HTML, 200))
+  app.get("/admin/", (req) => http.redirect("/admin", 302))
+
+  // 注册公开与管理后台 API
+  registerPublicRoutes(app, db, startMs)
+  registerAdminRoutes(app, db)
+
+  // RFC 6455 实时 WebSocket 频道（支持 ping / stats 与全站事件广播）
+  app.ws("/ws/live", (msg) => {
+    if msg == "ping" {
+      return `{"type":"pong","time":${json.escape(time.nowIso())}}`
+    }
+    const pub = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM posts WHERE status = "published"`) catch "{\"count\":0}", "count")
+    const cmts = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM comments WHERE status = "approved"`) catch "{\"count\":0}", "count")
+    `{"type":"ack","echo":${json.escape(msg)},"publishedPosts":${pub},"approvedComments":${cmts}}`
+  })
+
+  app
+}
+
+@intent("执行内置端到端自检，验证单文件全栈博客全部核心链路")
+fn runSelfTest(): void ! string {
+  const db = sqlite.open(":memory:")?
+  initBlogDatabase(db)?
+  const app = createBlogApp(db)
+  app.startBackground(0)?
+  const port = app.port()
+  const base = `http://127.0.0.1:${port}`
+
+  // 1. 前台 & 后台页面 + RSS + Sitemap
+  const home = http.get(`${base}/`)?
+  assertEq(home.status, 200)
+  assert(home.body.contains("ZK Pulse"))
+  const adminPage = http.get(`${base}/admin`)?
+  assertEq(adminPage.status, 200)
+  assert(adminPage.body.contains("管理后台"))
+  const rss = http.get(`${base}/rss.xml`)?
+  assertEq(rss.status, 200)
+  assert(rss.body.contains("<rss version=\"2.0\""))
+  const sitemap = http.get(`${base}/sitemap.xml`)?
+  assertEq(sitemap.status, 200)
+  assert(sitemap.body.contains("<urlset"))
+
+  // 2. 未登录访问后台接口必须返回 401
+  const unauth = http.get(`${base}/api/admin/stats`)?
+  assertEq(unauth.status, 401)
+
+  // 3. 登录获取 HMAC-SHA256 令牌
+  const loginResp = http.post(`${base}/api/auth/login`, "{\"username\":\"admin\",\"password\":\"admin123\"}")?
+  assertEq(loginResp.status, 200)
+  const loginJson = json.parse(loginResp.body)?
+  const token = loginJson.getStr("token")
+  assert(token.len() > 20)
+  const authHdr = `Bearer ${token}`
+
+  // 4. 后台文章 增 -> 查 -> 改 -> 状态切换 -> 软删 -> 硬删
+  const created = http.request("POST", `${base}/api/admin/posts`, "{\"title\":\"自检测试文章\",\"content\":\"## 标题\\n这是由 zk 原生编译生成的完整全栈测试内容。\",\"category\":\"系统与后端\",\"tags\":\"测试,zk\",\"status\":\"published\",\"pinned\":true}", authHdr)?
+  assertEq(created.status, 201)
+  const createdObj = json.parse(created.body)?
+  const newPostId = createdObj.getVal("post").getInt("id")
+  assert(newPostId > 0)
+
+  const detail = http.get(`${base}/api/posts/${newPostId}`)?
+  assertEq(detail.status, 200)
+  assert(detail.body.contains("自检测试文章"))
+
+  const upd = http.request("PUT", `${base}/api/admin/posts/${newPostId}`, "{\"title\":\"自检测试文章（已编辑）\",\"tags\":\"测试,zk,更新\"}", authHdr)?
+  assertEq(upd.status, 200)
+  assert(upd.body.contains("已编辑"))
+
+  // 5. 读者评论 + 评论点赞 + 后台官方回复 + 评论删除
+  const cmt = http.post(`${base}/api/posts/${newPostId}/comments`, "{\"author\":\"测试读者\",\"email\":\"reader@zk.dev\",\"content\":\"太酷了，零依赖单文件全栈！\"}")?
+  assertEq(cmt.status, 201)
+  const cmtObj = json.parse(cmt.body)?
+  const cid = cmtObj.getVal("comment").getInt("id")
+  assert(cid > 0)
+
+  const cLike = http.post(`${base}/api/comments/${cid}/like`, "{}")?
+  assertEq(cLike.status, 200)
+  assert(cLike.body.contains("\"likes\":1"))
+
+  const cReply = http.request("PATCH", `${base}/api/admin/comments/${cid}`, "{\"status\":\"approved\",\"reply\":\"谢谢反馈，欢迎继续体验！\"}", authHdr)?
+  assertEq(cReply.status, 200)
+  assert(cReply.body.contains("谢谢反馈"))
+
+  const cDel = http.request("DELETE", `${base}/api/admin/comments/${cid}`, "", authHdr)?
+  assertEq(cDel.status, 200)
+
+  // 6. 文章点赞 + WebSocket 握手实测
+  const pLike = http.post(`${base}/api/posts/${newPostId}/like`, "{}")?
+  assertEq(pLike.status, 200)
+  const wsReply = http.wsEchoTest(port, "/ws/live", "ping")
+  assert(wsReply.contains("\"type\":\"pong\""))
+
+  // 7. 软删除 -> 硬删除
+  const softDel = http.request("DELETE", `${base}/api/admin/posts/${newPostId}`, "", authHdr)?
+  assertEq(softDel.status, 200)
+  assert(softDel.body.contains("\"permanent\":false"))
+  const hardDel = http.request("DELETE", `${base}/api/admin/posts/${newPostId}?force=1`, "", authHdr)?
+  assertEq(hardDel.status, 200)
+  assert(hardDel.body.contains("\"permanent\":true"))
+
+  // 8. 备份导出 & 订阅 & 分类 CRUD
+  const exp = http.request("GET", `${base}/api/admin/export`, "", authHdr)?
+  assertEq(exp.status, 200)
+  assert(exp.body.contains("\"categories\""))
+
+  const sub = http.post(`${base}/api/subscribe`, "{\"email\":\"tester@zk-lang.org\"}")?
+  assertEq(sub.status, 201)
+
+  app.stop()?
+  print("zk_blog 全栈端到端自检全部通过！")
+  Ok(())
+}
+
+@intent("zk_blog 主入口：解析 CLI 参数并启动单文件全栈博客服务")
+fn main(): void ! string {
+  const argv = args()
+  let port: i64 = 8080
+  let dbPath = "zk_blog.db"
+  let selfTest = false
+
+  let i = 1
+  while i < argv.len() {
+    const a = argv[i]
+    if a == "--self-test" {
+      selfTest = true
+    } else if a == "--port" && i + 1 < argv.len() {
+      port = parseIntOr(argv[i + 1], 8080)
+      i += 1
+    } else if a == "--db" && i + 1 < argv.len() {
+      dbPath = argv[i + 1]
+      i += 1
+    }
+    i += 1
+  }
+
+  if selfTest {
+    runSelfTest()?
+    return Ok(())
+  }
+
+  const db = sqlite.open(dbPath)?
+  initBlogDatabase(db)?
+  const app = createBlogApp(db)
+
+  print("============================================================")
+  print("  ZK Pulse · 全栈原生博客服务已启动 (zk v0.4.0 单文件版)")
+  print(`  前台首页:   http://127.0.0.1:${port}/`)
+  print(`  管理后台:   http://127.0.0.1:${port}/admin`)
+  print(`  RSS 订阅:   http://127.0.0.1:${port}/rss.xml`)
+  print(`  Sitemap:    http://127.0.0.1:${port}/sitemap.xml`)
+  print(`  实时 WS:    ws://127.0.0.1:${port}/ws/live`)
+  print(`  数据库文件: ${dbPath}`)
+  print("  默认管理员: admin / admin123  (编辑账号: editor / editor123)")
+  print("============================================================")
+  app.listen(port)?
+  Ok(())
+}
+
+// ==================== 内置单元测试 (`zk test examples/zk_blog`) ====================
+
+test "Slug 与摘要纯函数契约测试" {
+  assertEq(slugify("Hello ZK Blog!"), "hello-zk-blog")
+  assertEq(slugify("  Rust & JS / Pipeline "), "rust-js-pipeline")
+  assert(estimateReadMinutes("短文") >= 1)
+  assert(extractExcerpt("# 标题\n这是一段正文内容", 60).contains("这是一段正文内容"))
+}
+
+test "邮箱正则与 Trait 摘要测试" {
+  assert(isValidEmail("linmo@zk-lang.org"))
+  assert(!isValidEmail("not-an-email"))
+  const m = PostMeta { id: 1, title: "全栈博客", slug: "blog", category: "系统" }
+  assertEq(m.briefSummary(), "[系统] 全栈博客")
+}
+
+test "HMAC-SHA256 会话令牌签发与防篡改测试" {
+  const h1 = hashPassword("saltA", "secret123")
+  const h2 = hashPassword("saltA", "secret123")
+  const h3 = hashPassword("saltB", "secret123")
+  assertEq(h1, h2)
+  assert(h1 != h3)
+
+  const tok = signSessionToken(1, "admin", "站长", "admin")
+  const verified = verifySessionToken(tok)
+  assert(verified.valid)
+  assertEq(verified.username, "admin")
+  assertEq(verified.role, "admin")
+
+  const forged = verifySessionToken(`${tok}tampered`)
+  assert(!forged.valid)
+}

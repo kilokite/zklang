@@ -1,0 +1,59 @@
+// 13: 进阶标准库（自定义 WebSocket 处理器、SQLite 聚合/LIKE/OR、正则分组 findAll/replaceAll、UUID、path、fs.listDir）
+import { http, sqlite, json, regex, crypto, path, fs, time } from "std"
+
+fn main(): void ! string {
+  // 1. 自定义 WebSocket 路由处理器（不再是固定回显，运行用户 zk 闭包逻辑！）
+  const app = http.server(http3: true)
+  app.ws("/chat") { (msg) =>
+    `[zk-bot] 收到: ${msg.toUpper()}`
+  }
+  app.startBackground(0)?
+  defer app.stop()
+  const port = app.port()
+  time.sleepMs(40)
+
+  const wsReply = http.wsEchoTest(port, "/chat", "hello")
+  assertEq(wsReply, "[zk-bot] 收到: HELLO")
+
+  // 2. SQLite 聚合 COUNT/SUM/AVG + LIKE + OR 查询
+  const db = sqlite.open(":memory:")?
+  defer db.close()
+  db.exec(sql`CREATE TABLE items (name TEXT, price INT)`)?
+  db.exec(sql`INSERT INTO items VALUES ('Apple', 10)`)?
+  db.exec(sql`INSERT INTO items VALUES ('Apricot', 20)`)?
+  db.exec(sql`INSERT INTO items VALUES ('Banana', 30)`)?
+
+  const cntRow = json.parse(db.queryOne(sql`SELECT COUNT(*) FROM items WHERE name LIKE 'Ap%'`)?)?
+  assertEq(cntRow.getInt("count"), 2)
+
+  const sumRow = json.parse(db.queryOne(sql`SELECT SUM(price) FROM items WHERE name = 'Apple' OR name = 'Banana'`)?)?
+  assertEq(sumRow.getInt("sum"), 40)
+
+  const avgRow = json.parse(db.queryOne(sql`SELECT AVG(price) FROM items`)?)?
+  assertEq(avgRow.getInt("avg"), 20)
+
+  // 3. 正则分组 (...) + findAll + replaceAll
+  const tagRe = re`(zk|rust)-[0-9]+`
+  const found = tagRe.findAll("tags: zk-101, go-200, rust-999!")
+  assertEq(found.len, 2)
+  assertEq(found[0], "zk-101")
+  assertEq(found[1], "rust-999")
+  assertEq(tagRe.replaceAll("a zk-1 b rust-2", "#"), "a # b #")
+
+  // 4. RFC 4122 v4 UUID + path + fs.listDir
+  const uid = crypto.uuid()
+  const uuidRe = re`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`
+  assert(uuidRe.isMatch(uid))
+
+  const joined = path.join("src/core", "main.zk")
+  assertEq(path.basename(joined), "main.zk")
+  assertEq(path.ext(joined), ".zk")
+  assertEq(path.dirname(joined), "src/core")
+
+  const dirFiles = fs.listDir("examples")
+  assert(dirFiles.len >= 10)
+
+  print(`进阶标准库全部通过: ws=${wsReply}, uuid=${uid}, examples=${dirFiles.len}`)
+  print("13_advanced_stdlib_and_ws OK")
+  Ok(())
+}

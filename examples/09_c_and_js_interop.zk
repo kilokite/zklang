@@ -1,0 +1,26 @@
+// 09: 无缝吃掉 C 生态（零胶水 #include）+ 多文件 zk 模块导入 + JS/TS 桥接
+import c "math_native.h"
+import { banner } from "./utils"
+import { js } from "std"
+
+extern c fn c_fast_fib(n: i64): i64
+extern c fn c_add_triple(a: i64, b: i64, c: i64): i64
+
+fn main(): void ! string {
+  print(banner("C + zk 模块 + JS 桥接演示"))
+
+  // 1. 零胶水直调原生 C 头文件函数
+  const fib10 = c_fast_fib(10)
+  const sum3 = c_add_triple(10, 20, 30)
+  assertEq(fib10, 55)
+  assertEq(sum3, 60)
+  print(`C 原生调用: fib(10)=${fib10}, sum3=${sum3}`)
+
+  // 2. 通过 std:js 桥接运行 JS 表达式
+  const jsOut = js.eval("return [1, 2, 3, 4].map(x => x * 10).reduce((a, b) => a + b, 0);")?
+  assertEq(jsOut, "100")
+  print(`JS 桥接计算结果: ${jsOut}`)
+
+  print("09_c_and_js_interop OK")
+  Ok(())
+}

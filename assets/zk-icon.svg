@@ -1,0 +1,45 @@
+<svg width="256" height="256" viewBox="-4 -4 264 264" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <filter id="zkIconShadow" x="12" y="34" width="232" height="196" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="2" stdDeviation="1.8" flood-color="#261438" flood-opacity="0.16"/>
+    </filter>
+    <!-- Hand-sculpted chunky cartoon z and k scaled for 256x256 square icon -->
+    <path id="iconZ" d="M 52 94 Q 87 89 122 92 Q 130 93 129 101 L 128 110 Q 127 116 122 121 L 87 151 L 123 149 Q 131 149 131 157 L 131 166 Q 131 174 123 175 Q 84 179 48 176 Q 40 175 40 167 L 41 159 Q 42 153 47 148 L 84 116 L 51 117 Q 44 117 44 109 L 44 101 Q 45 95 52 94 Z" transform="rotate(-7 86 135)"/>
+    <path id="iconK" d="M 145 73 Q 156 69 166 72 Q 171 74 171 80 L 170 118 L 194 96 Q 199 91 206 93 Q 216 96 220 103 Q 223 110 217 115 L 195 131 L 224 158 Q 229 163 224 169 Q 217 176 206 176 Q 200 176 195 171 L 170 144 L 170 169 Q 170 175 164 176 Q 154 178 144 175 Q 139 173 139 167 Q 137 123 139 80 Q 140 75 145 73 Z" transform="rotate(5 182 124)"/>
+    <ellipse id="iconOrbit" cx="134" cy="132" rx="100" ry="40" transform="rotate(-22 134 132)"/>
+  </defs>
+
+  <!-- Tilted Star Orbit Ring -->
+  <use href="#iconOrbit" transform="translate(3, 6)" stroke="#AA90FF" stroke-width="15"/>
+  <use href="#iconOrbit" stroke="#FFFFFF" stroke-width="15"/>
+  <use href="#iconOrbit" stroke="#7955F2" stroke-width="5.5"/>
+
+  <!-- Offset lavender sticker shadow -->
+  <g filter="url(#zkIconShadow)" transform="translate(4, 8)">
+    <use href="#iconZ" fill="#AA90FF" stroke="#AA90FF" stroke-width="24" stroke-linejoin="round" stroke-linecap="round"/>
+    <use href="#iconK" fill="#AA90FF" stroke="#AA90FF" stroke-width="24" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+
+  <!-- Crisp unified white die-cut sticker outline -->
+  <use href="#iconZ" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="24" stroke-linejoin="round" stroke-linecap="round"/>
+  <use href="#iconK" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="24" stroke-linejoin="round" stroke-linecap="round"/>
+
+  <!-- Playful violet & lavender letter fills -->
+  <use href="#iconZ" fill="#5433EE"/>
+  <use href="#iconK" fill="#9A7CFF"/>
+
+  <!-- Top-right deep-violet 4-point star -->
+  <path d="M214 36 L220.4 52.6 L237 59 L220.4 65.4 L214 82 L207.6 65.4 L191 59 L207.6 52.6 Z" fill="#AA90FF" stroke="#AA90FF" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M211 31 L217.4 47.6 L234 54 L217.4 60.4 L211 77 L204.6 60.4 L188 54 L204.6 47.6 Z" fill="#6846F5" stroke="#FFFFFF" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M211 31 L217.4 47.6 L234 54 L217.4 60.4 L211 77 L204.6 60.4 L188 54 L204.6 47.6 Z" fill="#6846F5"/>
+
+  <!-- Bottom-left butter-yellow star -->
+  <path d="M40 192 L44.5 203.5 L56 208 L44.5 212.5 L40 224 L35.5 212.5 L24 208 L35.5 203.5 Z" fill="#AA90FF" stroke="#AA90FF" stroke-width="9.5" stroke-linejoin="round"/>
+  <path d="M37 187 L41.5 198.5 L53 203 L41.5 207.5 L37 219 L32.5 207.5 L21 203 L32.5 198.5 Z" fill="#FFE092" stroke="#FFFFFF" stroke-width="9.5" stroke-linejoin="round"/>
+  <path d="M37 187 L41.5 198.5 L53 203 L41.5 207.5 L37 219 L32.5 207.5 L21 203 L32.5 198.5 Z" fill="#FFE092"/>
+
+  <!-- Top-left mint star -->
+  <path d="M84 42 L87 49.8 L94.8 52.8 L87 55.8 L84 63.6 L81 55.8 L73.2 52.8 L81 49.8 Z" fill="#AA90FF" stroke="#AA90FF" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M82 38 L85 45.8 L92.8 48.8 L85 51.8 L82 59.6 L79 51.8 L71.2 48.8 L79 45.8 Z" fill="#83DED1" stroke="#FFFFFF" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M82 38 L85 45.8 L92.8 48.8 L85 51.8 L82 59.6 L79 51.8 L71.2 48.8 L79 45.8 Z" fill="#83DED1"/>
+</svg>

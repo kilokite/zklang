@@ -1,0 +1,69 @@
+// 01: JS 风格语法糖全家桶（模板字符串、精度格式化、解构、展开、切片、列表推导、Map、空安全、命名默认参数、defer）
+
+type Profile = {
+  id: i64,
+  name: string,
+  score: f64,
+}
+
+fn greet(name: string = "zk", times: i64 = 1): string {
+  `你好 ${name} x${times}`
+}
+
+fn findNickname(ok: bool): string? {
+  if ok { Some("极客") } else { null }
+}
+
+fn main() {
+  defer print("defer: 程序优雅退出")
+
+  const base = Profile { id: 1, name: "Alice", score: 98.456 }
+  const upgraded = Profile { ...base, score: 99.5 }
+  const { id, name } = upgraded
+  print(`用户#${id}: ${name}, 分数=${upgraded.score:.2}`)
+
+  // 列表推导 + 负索引切片
+  const nums = [1, 2, 3, 4, 5, 6]
+  const evensDoubled = [x * 2 for x in nums if x % 2 == 0]
+  const middle = nums[1..-1]
+  print(`偶数翻倍=${evensDoubled}, 切片=${middle}`)
+
+  // 数组解构
+  const [first, second] = evensDoubled
+  assertEq(first, 4)
+  assertEq(second, 8)
+
+  // Map 字面量 + 可选值 ??
+  let cfg = #{ "host": "127.0.0.1", "port": "8080" }
+  cfg.set("env", "prod")
+  const host = cfg.get("host") ?? "localhost"
+  const missing = cfg.get("none") ?? "fallback"
+  print(`host=${host}, missing=${missing}`)
+
+  // 空安全 if-const 与 ??=
+  let label: string? = findNickname(false)
+  label ??= "默认昵称"
+  if (const real = findNickname(true)) {
+    print(`昵称=${real}`)
+  }
+
+  // 命名参数 & 默认参数
+  print(greet(times: 3))
+  print(greet(name: "Rust+JS", times: 2))
+
+  // 多行自动去缩进字符串
+  const doc = """
+    line-1
+    line-2
+  """
+  assert(doc.contains("line-1"))
+  print("01_hello_sugar OK")
+}
+
+test "语法糖基础校验" {
+  assertEq(greet(times: 2), "你好 zk x2")
+  const arr = [10, 20, 30, 40]
+  const sl = arr[1..-1]
+  assertEq(sl.len, 2)
+  assertEq(sl[0], 20)
+}

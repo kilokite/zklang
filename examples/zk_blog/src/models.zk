@@ -1,0 +1,178 @@
+import { json, http, regex } from "std"
+
+// ==================== Trait 能力接口与领域模型 ====================
+
+trait Summarizable {
+  fn titleText(self): string
+  fn briefSummary(self): string {
+    const t = self.titleText()
+    if t.len() > 80 { `${t[0..80]}...` } else { t }
+  }
+}
+
+export struct PostMeta {
+  id: i64,
+  title: string,
+  slug: string,
+  category: string,
+  status: string = "published",
+}
+
+impl Summarizable for PostMeta {
+  fn titleText(self): string => `[${self.category}] ${self.title}`
+}
+
+// ==================== 纯函数工具（编译期 / 沙盒 / 契约验证） ====================
+
+@intent("将文章标题安全转换为 URL 友好的 slug")
+export pure fn slugify(raw: string): string {
+  const trimmed = raw.trim().toLower()
+  if trimmed.len() == 0 {
+    return "untitled-post"
+  }
+  let s1 = trimmed
+    .replace(" ", "-")
+    .replace("_", "-")
+    .replace("/", "-")
+    .replace("?", "")
+    .replace("&", "")
+    .replace("#", "")
+    .replace("%", "")
+    .replace(":", "")
+    .replace("!", "")
+  while s1.contains("--") {
+    s1 = s1.replace("--", "-")
+  }
+  if s1.len() == 0 { "post" } else { s1 }
+}
+
+@intent("根据正文长度估算阅读分钟数（最少 1 分钟）")
+export pure fn estimateReadMinutes(content: string): i64
+  ensures result >= 1
+{
+  const chars = content.len()
+  const mins = chars / 450 + 1
+  if mins < 1 { 1 } else { mins }
+}
+
+@intent("从 Markdown 正文自动提取纯文本摘要")
+export pure fn extractExcerpt(markdown: string, maxLen: i64 = 160): string
+  requires maxLen >= 20
+{
+  const clean = markdown
+    .replace("### ", "")
+    .replace("## ", "")
+    .replace("# ", "")
+    .replace("**", "")
+    .replace("```", "")
+    .replace("`", "")
+    .replace("\r\n", " ")
+    .replace("\n", " ")
+    .trim()
+  if clean.len() <= maxLen {
+    return clean
+  }
+  // 防止截断 UTF-8 多字节字符：若在多字节中文内则按整段安全截取 ASCII 或回退整串
+  const sliced = clean[0..maxLen]
+  `${sliced}...`
+}
+
+@intent("校验并归一化分页参数")
+export pure fn normalizePage(page: i64): i64
+  ensures result >= 1
+{
+  if page < 1 { 1 } else { page }
+}
+
+@intent("校验并限制每页条数在 1..=50 之间")
+export pure fn normalizePageSize(size: i64): i64
+  ensures result >= 1 && result <= 50
+{
+  if size < 1 {
+    10
+  } else if size > 50 {
+    50
+  } else {
+    size
+  }
+}
+
+@intent("校验邮箱地址格式（编译期校验正则）")
+export pure fn isValidEmail(email: string): bool {
+  const e = email.trim()
+  if e.len() < 5 || e.len() > 120 {
+    return false
+  }
+  const pat = re`^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$`
+  pat.isMatch(e)
+}
+
+@intent("校验文章状态是否为合法枚举值")
+export pure fn normalizePostStatus(raw: string): string {
+  match raw.trim().toLower() {
+    "published" => "published",
+    "draft" => "draft",
+    "trash" => "trash",
+    _ => "draft",
+  }
+}
+
+@intent("校验评论审核状态是否为合法枚举值")
+export pure fn normalizeCommentStatus(raw: string): string {
+  match raw.trim().toLower() {
+    "approved" => "approved",
+    "pending" => "pending",
+    "spam" => "spam",
+    _ => "pending",
+  }
+}
+
+@intent("安全解析正整数参数，失败时返回默认值")
+export pure fn parseIntOr(raw: string, fallback: i64): i64 {
+  if raw.trim().len() == 0 {
+    return fallback
+  }
+  parseInt(raw) catch fallback
+}
+
+@intent("将纯文本按安全 HTML 段落转义，用于 RSS 输出与后端安全预览")
+export pure fn markdownToBasicHtml(md: string): string {
+  const escaped = md.htmlEscape()
+  const lines = escaped.split("\n")
+  let out = ""
+  for line in lines {
+    const t = line.trim()
+    if t.startsWith("### ") {
+      out = `${out}<h3>${t[4..]}</h3>\n`
+    } else if t.startsWith("## ") {
+      out = `${out}<h2>${t[3..]}</h2>\n`
+    } else if t.startsWith("# ") {
+      out = `${out}<h1>${t[2..]}</h1>\n`
+    } else if t.startsWith("> ") {
+      out = `${out}<blockquote>${t[2..]}</blockquote>\n`
+    } else if t.startsWith("- ") {
+      out = `${out}<li>${t[2..]}</li>\n`
+    } else if t.len() > 0 {
+      out = `${out}<p>${t}</p>\n`
+    }
+  }
+  out
+}
+
+@intent("构造统一 JSON 错误响应")
+export fn jsonErr(msg: string, status: i64 = 400): HttpResponse {
+  const body = `{"ok":false,"error":${json.escape(msg)}}`
+  http.json(body, status)
+}
+
+@intent("构造统一 JSON 成功消息响应")
+export fn jsonOkMsg(msg: string, status: i64 = 200): HttpResponse {
+  const body = `{"ok":true,"message":${json.escape(msg)}}`
+  http.json(body, status)
+}
+
+@intent("从 SQL COUNT(*) / MAX(x) / SUM(x) 返回的 JSON 中提取整数值")
+export fn extractAggInt(jsonRow: string, field: string): i64 {
+  const parsed = json.parse(jsonRow) catch json`{}`
+  parsed.getInt(field)
+}

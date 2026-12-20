@@ -1,0 +1,1055 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZK Pulse · 极客技术博客</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --bg-soft: #111827;
+      --card: #151e32;
+      --card-hover: #1b2741;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #6366f1;
+      --accent-2: #0ea5e9;
+      --success: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --code-bg: #070c17;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --bg-soft: #ffffff;
+      --card: #ffffff;
+      --card-hover: #f1f5f9;
+      --border: rgba(15, 23, 42, 0.1);
+      --text: #0f172a;
+      --text-muted: #475569;
+      --code-bg: #1e293b;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      min-height: 100vh;
+      transition: background 0.25s, color 0.25s;
+    }
+    a { color: var(--accent-2); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    button { font-family: inherit; cursor: pointer; }
+
+    /* Reading progress bar */
+    #readProgress {
+      position: fixed; top: 0; left: 0; height: 3px; width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      z-index: 120; transition: width 0.1s linear;
+    }
+
+    /* Announcement banner */
+    .announcement {
+      background: linear-gradient(90deg, rgba(99,102,241,0.18), rgba(14,165,233,0.18));
+      border-bottom: 1px solid var(--border);
+      padding: 8px 16px; font-size: 13px; text-align: center;
+      display: flex; align-items: center; justify-content: center; gap: 12px;
+    }
+    .announcement button {
+      background: transparent; border: none; color: var(--text-muted); font-size: 15px;
+    }
+
+    /* Sticky Navbar */
+    .navbar {
+      position: sticky; top: 0; z-index: 90;
+      backdrop-filter: blur(14px);
+      background: color-mix(in srgb, var(--bg-soft) 84%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1200px; margin: 0 auto; padding: 12px 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 19px;
+      color: var(--text); cursor: pointer;
+    }
+    .brand-logo {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center; color: #fff; font-weight: 900; font-size: 15px;
+      box-shadow: 0 4px 14px rgba(99,102,241,0.4);
+    }
+    .nav-links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .nav-btn {
+      background: transparent; border: 1px solid transparent; color: var(--text-muted);
+      padding: 6px 12px; border-radius: 8px; font-size: 14px; font-weight: 500;
+      transition: all 0.18s;
+    }
+    .nav-btn:hover, .nav-btn.active {
+      color: var(--text); background: var(--card); border-color: var(--border);
+    }
+    .nav-actions { display: flex; align-items: center; gap: 8px; }
+    .search-trigger {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--card); border: 1px solid var(--border); color: var(--text-muted);
+      padding: 6px 12px; border-radius: 10px; font-size: 13px;
+    }
+    .kbd {
+      font-size: 11px; padding: 1px 6px; border-radius: 5px;
+      background: var(--bg); border: 1px solid var(--border);
+    }
+    .ws-pill {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+      padding: 4px 10px; border-radius: 99px; background: var(--card); border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+    .ws-dot { width: 7px; height: 7px; border-radius: 50%; background: #64748b; }
+    .ws-dot.online { background: var(--success); box-shadow: 0 0 8px var(--success); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff; border: none; padding: 7px 14px; border-radius: 9px;
+      font-size: 13px; font-weight: 600; transition: opacity 0.2s, transform 0.15s;
+    }
+    .btn-primary:hover { opacity: 0.92; transform: translateY(-1px); text-decoration: none; }
+    .btn-ghost {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      padding: 7px 12px; border-radius: 9px; font-size: 13px; font-weight: 500;
+    }
+    .btn-ghost:hover { background: var(--card-hover); }
+
+    /* Container & Layout */
+    .container { max-width: 1200px; margin: 0 auto; padding: 28px 20px 64px; }
+    .hero {
+      background: radial-gradient(circle at top right, rgba(99,102,241,0.22), transparent 55%),
+                  radial-gradient(circle at bottom left, rgba(14,165,233,0.16), transparent 55%),
+                  var(--card);
+      border: 1px solid var(--border); border-radius: 20px; padding: 34px 32px;
+      margin-bottom: 28px; box-shadow: var(--shadow);
+      display: grid; grid-template-columns: 1.4fr 1fr; gap: 24px; align-items: center;
+    }
+    .hero h1 { font-size: 32px; line-height: 1.25; margin-bottom: 10px; letter-spacing: -0.02em; }
+    .hero p { color: var(--text-muted); font-size: 15px; margin-bottom: 18px; }
+    .hero-stats { display: flex; gap: 18px; flex-wrap: wrap; }
+    .hero-stat {
+      background: color-mix(in srgb, var(--bg) 72%, transparent);
+      border: 1px solid var(--border); border-radius: 12px; padding: 10px 16px; min-width: 96px;
+    }
+    .hero-stat .num { font-size: 20px; font-weight: 800; color: var(--text); }
+    .hero-stat .lbl { font-size: 12px; color: var(--text-muted); }
+    .hero-featured {
+      background: color-mix(in srgb, var(--bg) 70%, transparent);
+      border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+      cursor: pointer; transition: transform 0.2s, border-color 0.2s;
+    }
+    .hero-featured:hover { transform: translateY(-2px); border-color: var(--accent); }
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600;
+      padding: 2px 8px; border-radius: 99px; background: rgba(99,102,241,0.18); color: #a5b4fc;
+    }
+    [data-theme="light"] .badge { color: #4338ca; }
+    .badge.pin { background: rgba(245,158,11,0.18); color: #fbbf24; }
+    [data-theme="light"] .badge.pin { color: #b45309; }
+    .badge.admin { background: rgba(16,185,129,0.2); color: #34d399; }
+    [data-theme="light"] .badge.admin { color: #047857; }
+
+    /* Main 2-column grid */
+    .main-grid { display: grid; grid-template-columns: 1fr 310px; gap: 26px; align-items: start; }
+
+    /* Toolbar */
+    .filter-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; margin-bottom: 18px;
+    }
+    .cat-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      padding: 6px 13px; border-radius: 99px; font-size: 13px; font-weight: 500;
+      background: var(--card); border: 1px solid var(--border); color: var(--text-muted);
+      transition: all 0.15s;
+    }
+    .pill:hover, .pill.active {
+      background: var(--accent); border-color: var(--accent); color: #fff;
+    }
+    .sort-select, .input {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      padding: 7px 12px; border-radius: 9px; font-size: 13px; outline: none;
+    }
+    .input:focus, .sort-select:focus { border-color: var(--accent); }
+
+    /* Post Cards */
+    .posts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+    .post-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      overflow: hidden; display: flex; flex-direction: column; cursor: pointer;
+      transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+    }
+    .post-card:hover {
+      transform: translateY(-3px); border-color: rgba(99,102,241,0.5); box-shadow: var(--shadow);
+    }
+    .post-cover {
+      height: 118px; padding: 14px 16px; display: flex; flex-direction: column;
+      justify-content: space-between; color: #fff; position: relative;
+    }
+    .post-body { padding: 16px 18px 18px; display: flex; flex-direction: column; flex: 1; }
+    .post-title { font-size: 17px; font-weight: 700; margin-bottom: 8px; line-height: 1.4; }
+    .post-summary { font-size: 13.5px; color: var(--text-muted); margin-bottom: 14px; flex: 1; }
+    .tag-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tag-chip {
+      font-size: 11.5px; padding: 2px 8px; border-radius: 6px;
+      background: var(--bg); border: 1px solid var(--border); color: var(--text-muted);
+    }
+    .tag-chip:hover { border-color: var(--accent); color: var(--text); }
+    .post-meta {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; color: var(--text-muted); border-top: 1px solid var(--border); padding-top: 10px;
+    }
+
+    /* Sidebar widgets */
+    .sidebar { display: flex; flex-direction: column; gap: 18px; }
+    .widget {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+    }
+    .widget h3 { font-size: 15px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+    .tag-cloud { display: flex; flex-wrap: wrap; gap: 7px; }
+    .hot-item {
+      padding: 8px 0; border-bottom: 1px solid var(--border); cursor: pointer;
+      display: flex; justify-content: space-between; gap: 8px; font-size: 13px;
+    }
+    .hot-item:last-child { border-bottom: none; }
+    .hot-item:hover .hot-title { color: var(--accent-2); }
+
+    /* Pagination */
+    .pagination {
+      display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 26px;
+    }
+
+    /* Detail View */
+    .detail-layout { display: grid; grid-template-columns: 1fr 250px; gap: 28px; align-items: start; }
+    .article-shell {
+      background: var(--card); border: 1px solid var(--border); border-radius: 20px;
+      overflow: hidden; box-shadow: var(--shadow);
+    }
+    .article-banner { padding: 34px 32px; color: #fff; }
+    .article-banner h1 { font-size: 30px; line-height: 1.3; margin: 12px 0; }
+    .article-content { padding: 30px 34px; font-size: 16px; line-height: 1.85; }
+    .article-content h1, .article-content h2, .article-content h3 { margin: 24px 0 12px; line-height: 1.35; }
+    .article-content h2 { font-size: 22px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    .article-content h3 { font-size: 18px; }
+    .article-content p { margin: 12px 0; }
+    .article-content ul, .article-content ol { margin: 12px 0 12px 24px; }
+    .article-content li { margin: 6px 0; }
+    .article-content blockquote {
+      border-left: 4px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent);
+      padding: 12px 16px; border-radius: 0 10px 10px 0; margin: 16px 0; color: var(--text);
+    }
+    .article-content code {
+      background: color-mix(in srgb, var(--accent) 16%, transparent);
+      padding: 2px 6px; border-radius: 5px; font-family: "Cascadia Code", Consolas, monospace; font-size: 0.9em;
+    }
+    .code-wrap {
+      position: relative; margin: 16px 0; border-radius: 12px; overflow: hidden;
+      background: var(--code-bg); border: 1px solid var(--border);
+    }
+    .code-head {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 6px 14px; font-size: 12px; color: #94a3b8;
+      background: rgba(255,255,255,0.04); border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .code-wrap pre {
+      padding: 14px 16px; overflow-x: auto; color: #e2e8f0;
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 13.5px; line-height: 1.6;
+    }
+    .code-wrap pre code { background: none; padding: 0; color: inherit; }
+    .toc-box {
+      position: sticky; top: 82px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 16px;
+    }
+    .toc-link {
+      display: block; font-size: 13px; color: var(--text-muted); padding: 4px 0;
+      border-left: 2px solid transparent; padding-left: 10px;
+    }
+    .toc-link:hover { color: var(--text); border-left-color: var(--accent); text-decoration: none; }
+    .toc-link.sub { padding-left: 20px; font-size: 12.5px; }
+
+    /* Action Bar & Comments */
+    .action-bar {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding: 18px 34px; border-top: 1px solid var(--border); background: var(--bg-soft);
+    }
+    .like-btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px;
+      border-radius: 99px; border: 1px solid rgba(239,68,68,0.4);
+      background: rgba(239,68,68,0.12); color: #f87171; font-weight: 600; font-size: 14px;
+    }
+    .like-btn:hover { background: rgba(239,68,68,0.22); }
+    .comments-section {
+      margin-top: 24px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 20px; padding: 26px 30px;
+    }
+    .comment-card {
+      padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px;
+      margin-top: 12px; background: var(--bg-soft);
+    }
+    .comment-reply { margin-left: 28px; border-left: 3px solid var(--accent); }
+    .comment-form { display: grid; gap: 10px; margin-top: 16px; }
+    .comment-form .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    textarea.input { width: 100%; min-height: 92px; resize: vertical; font-family: inherit; }
+
+    /* Archive Timeline */
+    .timeline-group { margin-bottom: 24px; }
+    .timeline-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 16px; border-left: 2px solid var(--accent); margin-left: 10px;
+      background: var(--card); border-radius: 0 12px 12px 0; margin-bottom: 8px; cursor: pointer;
+    }
+    .timeline-item:hover { background: var(--card-hover); }
+
+    /* Search Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.62); backdrop-filter: blur(4px);
+      display: none; align-items: flex-start; justify-content: center; padding-top: 10vh; z-index: 200;
+    }
+    .modal-backdrop.open { display: flex; }
+    .search-modal {
+      width: min(640px, 92vw); background: var(--card); border: 1px solid var(--border);
+      border-radius: 18px; overflow: hidden; box-shadow: var(--shadow);
+    }
+    .search-modal input {
+      width: 100%; padding: 16px 20px; font-size: 16px; border: none;
+      border-bottom: 1px solid var(--border); background: transparent; color: var(--text); outline: none;
+    }
+    .search-results { max-height: 380px; overflow-y: auto; padding: 10px; }
+    .search-hit {
+      padding: 10px 14px; border-radius: 10px; cursor: pointer;
+    }
+    .search-hit:hover { background: var(--card-hover); }
+
+    /* Toast */
+    #toastBox {
+      position: fixed; right: 20px; bottom: 20px; z-index: 300;
+      display: flex; flex-direction: column; gap: 8px; max-width: 340px;
+    }
+    .toast {
+      background: var(--card); border: 1px solid var(--accent); color: var(--text);
+      padding: 12px 16px; border-radius: 12px; font-size: 13px; box-shadow: var(--shadow);
+      animation: slideIn 0.2s ease;
+    }
+    @keyframes slideIn { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+    .footer {
+      border-top: 1px solid var(--border); text-align: center; padding: 26px 20px;
+      color: var(--text-muted); font-size: 13px;
+    }
+    @media (max-width: 900px) {
+      .hero, .main-grid, .detail-layout { grid-template-columns: 1fr; }
+      .toc-box { position: static; }
+    }
+  </style>
+</head>
+<body>
+  <div id="readProgress"></div>
+  <div id="announcementBar" class="announcement" style="display:none">
+    <span id="announcementText"></span>
+    <button onclick="document.getElementById('announcementBar').style.display='none'" title="关闭">✕</button>
+  </div>
+
+  <header class="navbar">
+    <div class="nav-inner">
+      <div class="brand" onclick="goHome()">
+        <div class="brand-logo">ZK</div>
+        <span id="navBrand">ZK Pulse</span>
+      </div>
+      <nav class="nav-links">
+        <button class="nav-btn active" id="navHome" onclick="goHome()">首页</button>
+        <button class="nav-btn" id="navFeatured" onclick="goFeatured()">精选专栏</button>
+        <button class="nav-btn" id="navArchive" onclick="goArchive()">时间归档</button>
+        <a class="nav-btn" href="/rss.xml" target="_blank">RSS 2.0</a>
+        <a class="nav-btn" href="/sitemap.xml" target="_blank">Sitemap</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="search-trigger" onclick="openSearch()">🔍 搜索文章 <span class="kbd">/</span></button>
+        <span class="ws-pill" title="RFC 6455 WebSocket 实时通道"><span id="wsDot" class="ws-dot"></span><span id="wsLabel">连接中</span></span>
+        <button class="btn-ghost" id="themeBtn" onclick="toggleTheme()" title="切换明暗主题">🌓</button>
+        <a class="btn-primary" href="/admin">管理后台</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" id="appRoot"></main>
+
+  <footer class="footer">
+    <div>Powered by <strong>zk v0.4.0</strong> · 纯原生 C11 单文件编译 · 内置 SQLite + HTTP/1.1 + WebSocket + RSS 引擎</div>
+  </footer>
+
+  <!-- Quick Search Modal -->
+  <div id="searchModal" class="modal-backdrop" onclick="if(event.target===this)closeSearch()">
+    <div class="search-modal">
+      <input id="searchModalInput" type="text" placeholder="输入关键词搜索标题、正文、分类或标签... (ESC 关闭)" oninput="runQuickSearch(this.value)" />
+      <div id="searchModalResults" class="search-results">
+        <div style="padding:18px;color:var(--text-muted);font-size:13px;">键入关键词开始实时全文检索...</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastBox"></div>
+
+  <script>
+    const state = {
+      site: null,
+      stats: null,
+      categories: [],
+      tags: [],
+      view: 'home', // home | post | archive
+      postId: null,
+      filter: { category: '', tag: '', q: '', featured: false, sort: 'latest', page: 1 },
+      replyTo: null,
+      ws: null,
+    };
+
+    function escHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      const el = document.createElement('div');
+      el.className = 'toast';
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, 3600);
+    }
+
+    // Theme persistence
+    (function initTheme() {
+      const saved = localStorage.getItem('zk_blog_theme') || 'dark';
+      document.documentElement.setAttribute('data-theme', saved);
+    })();
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme');
+      const next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('zk_blog_theme', next);
+    }
+
+    // Reading progress bar
+    window.addEventListener('scroll', () => {
+      const bar = document.getElementById('readProgress');
+      if (state.view !== 'post') { bar.style.width = '0%'; return; }
+      const h = document.documentElement;
+      const pct = h.scrollHeight <= h.clientHeight ? 0 : (h.scrollTop / (h.scrollHeight - h.clientHeight)) * 100;
+      bar.style.width = Math.min(100, Math.max(0, pct)) + '%';
+    });
+
+    // Keyboard shortcut `/` or Ctrl+K for search
+    window.addEventListener('keydown', (e) => {
+      if ((e.key === '/' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
+        e.preventDefault();
+        openSearch();
+      } else if (e.key === 'Escape') {
+        closeSearch();
+      }
+    });
+
+    function openSearch() {
+      document.getElementById('searchModal').classList.add('open');
+      const inp = document.getElementById('searchModalInput');
+      inp.value = '';
+      inp.focus();
+      runQuickSearch('');
+    }
+    function closeSearch() {
+      document.getElementById('searchModal').classList.remove('open');
+    }
+    async function runQuickSearch(q) {
+      const box = document.getElementById('searchModalResults');
+      const res = await fetch('/api/posts?pageSize=8&q=' + encodeURIComponent(q.trim()));
+      const data = await res.json();
+      if (!data.items || data.items.length === 0) {
+        box.innerHTML = '<div style="padding:18px;color:var(--text-muted);font-size:13px;">未找到匹配文章</div>';
+        return;
+      }
+      box.innerHTML = data.items.map(p => `
+        <div class="search-hit" onclick="closeSearch();openPost(${p.id})">
+          <div style="font-weight:600;font-size:14px;">${escHtml(p.title)}</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${escHtml(p.category)} · 👁 ${p.views} · ❤ ${p.likes} · ${escHtml(p.created_at)}</div>
+        </div>
+      `).join('');
+    }
+
+    // Live WebSocket Notifications
+    function connectWs() {
+      try {
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const ws = new WebSocket(`${proto}//${location.host}/ws/live`);
+        state.ws = ws;
+        ws.onopen = () => {
+          document.getElementById('wsDot').classList.add('online');
+          document.getElementById('wsLabel').textContent = '实时在线';
+          ws.send('ping');
+        };
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === 'new_comment') {
+              showToast(`💬 ${msg.author} 评论了《${msg.postTitle}》`);
+              if (state.view === 'post' && state.postId === msg.postId) loadPostDetail(msg.postId, true);
+            } else if (msg.type === 'post_liked') {
+              showToast(`❤️ 《${msg.title}》获得新点赞 (总计 ${msg.likes})`);
+              const lc = document.getElementById('detailLikeCount');
+              if (lc && state.postId === msg.postId) lc.textContent = msg.likes;
+            } else if (msg.type === 'post_published') {
+              showToast(`🚀 新文章发布：《${msg.title}》`);
+              if (state.view === 'home') renderHome();
+            }
+          } catch {}
+        };
+        ws.onclose = () => {
+          document.getElementById('wsDot').classList.remove('online');
+          document.getElementById('wsLabel').textContent = '重连中';
+          setTimeout(connectWs, 5000);
+        };
+      } catch {}
+    }
+
+    // Full Client-Side Markdown Renderer + TOC Extractor (Zero external libs!)
+    function renderMarkdown(md) {
+      const toc = [];
+      const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
+      let html = '';
+      let inCode = false, codeLang = '', codeBuf = [];
+      let inUl = false, inOl = false;
+
+      const closeLists = () => {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        if (inOl) { html += '</ol>'; inOl = false; }
+      };
+      const inline = (txt) => {
+        let s = escHtml(txt);
+        s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+        s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+        s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+        return s;
+      };
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.trim().startsWith('```')) {
+          closeLists();
+          if (!inCode) {
+            inCode = true;
+            codeLang = line.trim().slice(3).trim() || 'text';
+            codeBuf = [];
+          } else {
+            const codeText = codeBuf.join('\n');
+            const id = 'code_' + Math.random().toString(36).slice(2, 8);
+            html += `<div class="code-wrap"><div class="code-head"><span>${escHtml(codeLang)}</span><button class="btn-ghost" style="padding:2px 8px;font-size:11px;" onclick="copyCode('${id}')">复制代码</button></div><pre><code id="${id}">${escHtml(codeText)}</code></pre></div>`;
+            inCode = false;
+          }
+          continue;
+        }
+        if (inCode) { codeBuf.push(line); continue; }
+        const t = line.trim();
+        if (!t) { closeLists(); continue; }
+        if (t.startsWith('### ')) {
+          closeLists();
+          const title = t.slice(4); const id = 'h_' + toc.length;
+          toc.push({ id, title, level: 3 });
+          html += `<h3 id="${id}">${inline(title)}</h3>`;
+        } else if (t.startsWith('## ')) {
+          closeLists();
+          const title = t.slice(3); const id = 'h_' + toc.length;
+          toc.push({ id, title, level: 2 });
+          html += `<h2 id="${id}">${inline(title)}</h2>`;
+        } else if (t.startsWith('# ')) {
+          closeLists();
+          const title = t.slice(2); const id = 'h_' + toc.length;
+          toc.push({ id, title, level: 1 });
+          html += `<h1 id="${id}">${inline(title)}</h1>`;
+        } else if (t.startsWith('> ')) {
+          closeLists();
+          html += `<blockquote>${inline(t.slice(2))}</blockquote>`;
+        } else if (t.startsWith('- ') || t.startsWith('* ')) {
+          if (inOl) { html += '</ol>'; inOl = false; }
+          if (!inUl) { html += '<ul>'; inUl = true; }
+          html += `<li>${inline(t.slice(2))}</li>`;
+        } else if (/^\d+\.\s/.test(t)) {
+          if (inUl) { html += '</ul>'; inUl = false; }
+          if (!inOl) { html += '<ol>'; inOl = true; }
+          html += `<li>${inline(t.replace(/^\d+\.\s/, ''))}</li>`;
+        } else if (t === '---' || t === '***') {
+          closeLists();
+          html += '<hr style="border:none;border-top:1px solid var(--border);margin:20px 0;">';
+        } else {
+          closeLists();
+          html += `<p>${inline(t)}</p>`;
+        }
+      }
+      closeLists();
+      return { html, toc };
+    }
+
+    function copyCode(id) {
+      const el = document.getElementById(id);
+      if (el && navigator.clipboard) {
+        navigator.clipboard.writeText(el.textContent);
+        showToast('代码已复制到剪贴板');
+      }
+    }
+
+    function setActiveNav(id) {
+      ['navHome', 'navFeatured', 'navArchive'].forEach(k => {
+        const el = document.getElementById(k);
+        if (el) el.classList.toggle('active', k === id);
+      });
+    }
+
+    async function loadGlobals() {
+      const [siteR, catR, tagR] = await Promise.all([
+        fetch('/api/site').then(r => r.json()),
+        fetch('/api/categories').then(r => r.json()),
+        fetch('/api/tags').then(r => r.json()),
+      ]);
+      state.site = siteR.site;
+      state.stats = siteR.stats;
+      state.categories = catR.items || [];
+      state.tags = tagR.items || [];
+      if (state.site) {
+        document.title = state.site.title;
+        document.getElementById('navBrand').textContent = state.site.title.split('·')[0].trim();
+        if (state.site.accentColor) document.documentElement.style.setProperty('--accent', state.site.accentColor);
+        if (state.site.announcement) {
+          document.getElementById('announcementText').textContent = '📢 ' + state.site.announcement;
+          document.getElementById('announcementBar').style.display = 'flex';
+        }
+      }
+    }
+
+    function goHome() {
+      state.view = 'home';
+      state.filter = { category: '', tag: '', q: '', featured: false, sort: 'latest', page: 1 };
+      location.hash = '';
+      setActiveNav('navHome');
+      renderHome();
+    }
+    function goFeatured() {
+      state.view = 'home';
+      state.filter = { category: '', tag: '', q: '', featured: true, sort: 'latest', page: 1 };
+      location.hash = '#featured';
+      setActiveNav('navFeatured');
+      renderHome();
+    }
+    function goArchive() {
+      state.view = 'archive';
+      location.hash = '#archive';
+      setActiveNav('navArchive');
+      renderArchive();
+    }
+    function openPost(id) {
+      state.view = 'post';
+      state.postId = id;
+      location.hash = '#post/' + id;
+      setActiveNav('');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      loadPostDetail(id, false);
+    }
+
+    async function renderHome() {
+      const root = document.getElementById('appRoot');
+      const f = state.filter;
+      const params = new URLSearchParams({
+        page: f.page,
+        sort: f.sort,
+        ...(f.category ? { category: f.category } : {}),
+        ...(f.tag ? { tag: f.tag } : {}),
+        ...(f.q ? { q: f.q } : {}),
+        ...(f.featured ? { featured: '1' } : {}),
+      });
+      const [listData, hotData] = await Promise.all([
+        fetch('/api/posts?' + params.toString()).then(r => r.json()),
+        fetch('/api/posts?sort=popular&pageSize=5').then(r => r.json()),
+      ]);
+      const posts = listData.items || [];
+      const hotPosts = hotData.items || [];
+      const spotlight = posts[0] || hotPosts[0];
+      const s = state.site || {};
+      const st = state.stats || {};
+
+      root.innerHTML = `
+        <section class="hero">
+          <div>
+            <span class="badge">⚡ zk v0.4.0 原生编译全栈驱动</span>
+            <h1>${escHtml(s.title || 'ZK Pulse')}</h1>
+            <p>${escHtml(s.subtitle || '')}</p>
+            <div class="hero-stats">
+              <div class="hero-stat"><div class="num">${st.publishedPosts || 0}</div><div class="lbl">已发布文章</div></div>
+              <div class="hero-stat"><div class="num">${st.totalViews || 0}</div><div class="lbl">总阅读量</div></div>
+              <div class="hero-stat"><div class="num">${st.totalLikes || 0}</div><div class="lbl">读者点赞</div></div>
+              <div class="hero-stat"><div class="num">${st.approvedComments || 0}</div><div class="lbl">互动评论</div></div>
+            </div>
+          </div>
+          ${spotlight ? `
+            <div class="hero-featured" onclick="openPost(${spotlight.id})">
+              <div style="display:flex;gap:8px;margin-bottom:8px;">
+                ${spotlight.pinned ? '<span class="badge pin">📌 置顶推荐</span>' : '<span class="badge">✨ 焦点阅读</span>'}
+                <span class="badge">${escHtml(spotlight.category)}</span>
+              </div>
+              <h2 style="font-size:19px;margin-bottom:8px;line-height:1.35;">${escHtml(spotlight.title)}</h2>
+              <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px;">${escHtml(spotlight.summary)}</p>
+              <div style="font-size:12px;color:var(--text-muted);display:flex;justify-content:space-between;">
+                <span>✍ ${escHtml(spotlight.author)}</span>
+                <span>⏱ ${spotlight.read_mins || 1} 分钟 · 👁 ${spotlight.views} · ❤ ${spotlight.likes}</span>
+              </div>
+            </div>
+          ` : ''}
+        </section>
+
+        <div class="main-grid">
+          <div>
+            <div class="filter-bar">
+              <div class="cat-pills">
+                <button class="pill ${!f.category && !f.tag ? 'active' : ''}" onclick="setCategory('')">全部</button>
+                ${state.categories.map(c => `
+                  <button class="pill ${f.category === c.name ? 'active' : ''}" onclick="setCategory('${escHtml(c.name)}')">${escHtml(c.name)} (${c.postCount})</button>
+                `).join('')}
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <input class="input" style="width:170px;" placeholder="过滤关键词..." value="${escHtml(f.q)}" onkeydown="if(event.key==='Enter')setQuery(this.value)" />
+                <select class="sort-select" onchange="setSort(this.value)">
+                  <option value="latest" ${f.sort==='latest'?'selected':''}>最新发布</option>
+                  <option value="popular" ${f.sort==='popular'?'selected':''}>阅读最多</option>
+                  <option value="likes" ${f.sort==='likes'?'selected':''}>点赞最多</option>
+                </select>
+              </div>
+            </div>
+
+            ${f.tag || f.q || f.featured ? `
+              <div style="margin-bottom:14px;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-muted);">
+                当前筛选：
+                ${f.featured ? '<span class="badge">✨ 仅看精选</span>' : ''}
+                ${f.tag ? `<span class="badge"># ${escHtml(f.tag)}</span>` : ''}
+                ${f.q ? `<span class="badge">搜索: ${escHtml(f.q)}</span>` : ''}
+                <button class="btn-ghost" style="padding:2px 8px;font-size:12px;" onclick="goHome()">清除筛选</button>
+              </div>
+            ` : ''}
+
+            ${posts.length === 0 ? `
+              <div class="widget" style="text-align:center;padding:48px;">
+                <div style="font-size:36px;margin-bottom:8px;">📭</div>
+                <div>当前筛选条件下暂无文章</div>
+              </div>
+            ` : `
+              <div class="posts-grid">
+                ${posts.map(p => {
+                  const bg = p.cover_url && p.cover_url.startsWith('http')
+                    ? `background:url('${escHtml(p.cover_url)}') center/cover`
+                    : `background:${escHtml(p.cover_url || 'linear-gradient(135deg,#6366f1,#0ea5e9)')}`;
+                  const tags = (p.tags || '').split(',').map(x => x.trim()).filter(Boolean);
+                  return `
+                    <article class="post-card" onclick="openPost(${p.id})">
+                      <div class="post-cover" style="${bg}">
+                        <div style="display:flex;gap:6px;">
+                          ${p.pinned ? '<span class="badge pin" style="background:rgba(0,0,0,0.45);color:#fde68a;">📌 置顶</span>' : ''}
+                          ${p.featured ? '<span class="badge" style="background:rgba(0,0,0,0.45);color:#fff;">✨ 精选</span>' : ''}
+                        </div>
+                        <div style="font-size:12px;opacity:0.95;font-weight:600;">${escHtml(p.category)} · 约 ${p.read_mins || 1} 分钟读完</div>
+                      </div>
+                      <div class="post-body">
+                        <h3 class="post-title">${escHtml(p.title)}</h3>
+                        <p class="post-summary">${escHtml(p.summary)}</p>
+                        <div class="tag-row">
+                          ${tags.map(t => `<span class="tag-chip" onclick="event.stopPropagation();setTag('${escHtml(t)}')">#${escHtml(t)}</span>`).join('')}
+                        </div>
+                        <div class="post-meta">
+                          <span>${escHtml(p.created_at.slice(0, 10))}</span>
+                          <span>👁 ${p.views} &nbsp; ❤ ${p.likes}</span>
+                        </div>
+                      </div>
+                    </article>
+                  `;
+                }).join('')}
+              </div>
+            `}
+
+            <div class="pagination">
+              <button class="btn-ghost" ${listData.page <= 1 ? 'disabled style="opacity:.4"' : ''} onclick="setPage(${listData.page - 1})">← 上一页</button>
+              <span style="font-size:13px;color:var(--text-muted);">第 ${listData.page} / ${listData.totalPages} 页 (共 ${listData.total} 篇)</span>
+              <button class="btn-ghost" ${listData.page >= listData.totalPages ? 'disabled style="opacity:.4"' : ''} onclick="setPage(${listData.page + 1})">下一页 →</button>
+            </div>
+          </div>
+
+          <aside class="sidebar">
+            <div class="widget">
+              <h3>👤 关于博主</h3>
+              <div style="font-weight:700;margin-bottom:4px;">${escHtml(s.authorName || '林墨')}</div>
+              <p style="font-size:13px;color:var(--text-muted);">${escHtml(s.authorBio || '')}</p>
+            </div>
+
+            <div class="widget">
+              <h3>🔥 热门阅读</h3>
+              ${hotPosts.map((p, idx) => `
+                <div class="hot-item" onclick="openPost(${p.id})">
+                  <span class="hot-title">${idx + 1}. ${escHtml(p.title)}</span>
+                  <span style="color:var(--text-muted);white-space:nowrap;">👁 ${p.views}</span>
+                </div>
+              `).join('')}
+            </div>
+
+            <div class="widget">
+              <h3>🏷 标签云</h3>
+              <div class="tag-cloud">
+                ${state.tags.map(t => `
+                  <button class="tag-chip" style="cursor:pointer;" onclick="setTag('${escHtml(t.name)}')">#${escHtml(t.name)} (${t.count})</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="widget">
+              <h3>📬 订阅技术周刊</h3>
+              <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px;">第一时间获取新文章与 zk 编译器更新动态。</p>
+              <div style="display:flex;gap:6px;">
+                <input id="subEmail" class="input" style="flex:1;min-width:0;" type="email" placeholder="you@example.com" />
+                <button class="btn-primary" onclick="submitSubscribe()">订阅</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      `;
+    }
+
+    function setCategory(c) { state.filter.category = c; state.filter.page = 1; renderHome(); }
+    function setTag(t) { state.filter.tag = t; state.filter.page = 1; state.view = 'home'; renderHome(); }
+    function setQuery(q) { state.filter.q = q.trim(); state.filter.page = 1; renderHome(); }
+    function setSort(s) { state.filter.sort = s; state.filter.page = 1; renderHome(); }
+    function setPage(p) { state.filter.page = p; renderHome(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+
+    async function submitSubscribe() {
+      const inp = document.getElementById('subEmail');
+      const email = inp.value.trim();
+      const res = await fetch('/api/subscribe', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const data = await res.json();
+      if (data.ok) { showToast('✅ ' + (data.message || '订阅成功！')); inp.value = ''; }
+      else { showToast('⚠️ ' + (data.error || '订阅失败')); }
+    }
+
+    async function loadPostDetail(id, silent) {
+      const root = document.getElementById('appRoot');
+      const res = await fetch('/api/posts/' + encodeURIComponent(id));
+      const data = await res.json();
+      if (!data.ok) {
+        root.innerHTML = `<div class="widget" style="text-align:center;padding:60px;"><h2>404 · 文章不存在</h2><button class="btn-primary" style="margin-top:16px;" onclick="goHome()">返回首页</button></div>`;
+        return;
+      }
+      const p = data.post;
+      const comments = data.comments || [];
+      const related = data.related || [];
+      const { html, toc } = renderMarkdown(p.content);
+      const bg = p.cover_url && p.cover_url.startsWith('http')
+        ? `background:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.65)),url('${escHtml(p.cover_url)}') center/cover`
+        : `background:${escHtml(p.cover_url || 'linear-gradient(135deg,#6366f1,#0ea5e9)')}`;
+      const tags = (p.tags || '').split(',').map(x => x.trim()).filter(Boolean);
+
+      // Build nested comment tree
+      const roots = comments.filter(c => !c.parent_id || c.parent_id === 0);
+      const childrenMap = {};
+      comments.filter(c => c.parent_id > 0).forEach(c => {
+        (childrenMap[c.parent_id] = childrenMap[c.parent_id] || []).push(c);
+      });
+      const renderCmt = (c, isReply) => `
+        <div class="comment-card ${isReply ? 'comment-reply' : ''}">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:13px;">
+            <div>
+              <strong>${c.author}</strong>
+              ${c.is_admin ? '<span class="badge admin" style="margin-left:6px;">站长</span>' : ''}
+              <span style="color:var(--text-muted);margin-left:8px;font-size:12px;">${escHtml(c.created_at)}</span>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn-ghost" style="padding:2px 8px;font-size:12px;" onclick="likeComment(${c.id}, this)">👍 <span>${c.likes}</span></button>
+              ${!isReply ? `<button class="btn-ghost" style="padding:2px 8px;font-size:12px;" onclick="setReplyTo(${c.id}, '${escHtml(c.author)}')">回复</button>` : ''}
+            </div>
+          </div>
+          <div style="font-size:14px;white-space:pre-wrap;">${c.content}</div>
+        </div>
+        ${(childrenMap[c.id] || []).map(r => renderCmt(r, true)).join('')}
+      `;
+
+      root.innerHTML = `
+        <div style="margin-bottom:16px;">
+          <button class="btn-ghost" onclick="goHome()">← 返回文章列表</button>
+        </div>
+        <div class="detail-layout">
+          <div>
+            <article class="article-shell">
+              <div class="article-banner" style="${bg}">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <span class="badge" style="background:rgba(0,0,0,0.4);color:#fff;">${escHtml(p.category)}</span>
+                  ${p.pinned ? '<span class="badge pin" style="background:rgba(0,0,0,0.4);color:#fde68a;">📌 置顶</span>' : ''}
+                </div>
+                <h1>${escHtml(p.title)}</h1>
+                <div style="font-size:13px;opacity:0.92;display:flex;gap:16px;flex-wrap:wrap;">
+                  <span>✍ ${escHtml(p.author)}</span>
+                  <span>📅 ${escHtml(p.created_at)}</span>
+                  <span>⏱ 约 ${p.read_mins || 1} 分钟</span>
+                  <span>👁 ${p.views} 阅读</span>
+                </div>
+              </div>
+              <div class="article-content">${html}</div>
+              <div class="action-bar">
+                <button class="like-btn" onclick="likePost(${p.id})">❤️ 点赞支持 (<span id="detailLikeCount">${p.likes}</span>)</button>
+                <button class="btn-ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href);showToast('文章链接已复制')">🔗 分享链接</button>
+                <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">
+                  ${tags.map(t => `<span class="tag-chip" style="cursor:pointer;" onclick="setTag('${escHtml(t)}')">#${escHtml(t)}</span>`).join('')}
+                </div>
+              </div>
+            </article>
+
+            ${related.length > 0 ? `
+              <div class="widget" style="margin-top:20px;">
+                <h3>📚 同分类相关推荐</h3>
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;">
+                  ${related.map(r => `
+                    <div style="padding:12px;border:1px solid var(--border);border-radius:12px;cursor:pointer;" onclick="openPost(${r.id})">
+                      <div style="font-weight:600;font-size:14px;margin-bottom:4px;">${escHtml(r.title)}</div>
+                      <div style="font-size:12px;color:var(--text-muted);">👁 ${r.views} · ❤ ${r.likes}</div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <section class="comments-section" id="commentsBox">
+              <h3>💬 读者评论 (${comments.length})</h3>
+              <div id="replyBanner" style="display:none;margin-top:10px;padding:8px 12px;border-radius:8px;background:rgba(99,102,241,0.15);font-size:13px;align-items:center;justify-content:space-between;">
+                <span id="replyBannerText"></span>
+                <button class="btn-ghost" style="padding:2px 8px;font-size:12px;" onclick="clearReplyTo()">取消回复</button>
+              </div>
+              <form class="comment-form" onsubmit="submitComment(event, ${p.id})">
+                <div class="row">
+                  <input id="cAuthor" class="input" required maxlength="40" placeholder="你的昵称 *" />
+                  <input id="cEmail" class="input" type="email" placeholder="邮箱（可选，不会公开）" />
+                </div>
+                <textarea id="cContent" class="input" required maxlength="1000" placeholder="写下你的想法、问题或建议..."></textarea>
+                <div><button type="submit" class="btn-primary">发表评论</button></div>
+              </form>
+              <div style="margin-top:18px;">
+                ${roots.length === 0 ? '<div style="color:var(--text-muted);font-size:13px;padding:12px 0;">暂无评论，来抢第一个沙发吧！</div>' : roots.map(c => renderCmt(c, false)).join('')}
+              </div>
+            </section>
+          </div>
+
+          <aside class="toc-box">
+            <h3 style="font-size:14px;margin-bottom:10px;">📑 文章目录</h3>
+            ${toc.length === 0 ? '<div style="font-size:12.5px;color:var(--text-muted);">本文暂无多级标题</div>' : toc.map(item => `
+              <a class="toc-link ${item.level >= 3 ? 'sub' : ''}" href="javascript:void(0)" onclick="document.getElementById('${item.id}')?.scrollIntoView({behavior:'smooth'})">${escHtml(item.title)}</a>
+            `).join('')}
+          </aside>
+        </div>
+      `;
+    }
+
+    function setReplyTo(cid, author) {
+      state.replyTo = cid;
+      const b = document.getElementById('replyBanner');
+      b.style.display = 'flex';
+      document.getElementById('replyBannerText').textContent = `正在回复 @${author} (#${cid})`;
+      document.getElementById('cContent').focus();
+    }
+    function clearReplyTo() {
+      state.replyTo = null;
+      const b = document.getElementById('replyBanner');
+      if (b) b.style.display = 'none';
+    }
+
+    async function likePost(id) {
+      const res = await fetch(`/api/posts/${id}/like`, { method: 'POST' });
+      const data = await res.json();
+      if (data.ok) {
+        const el = document.getElementById('detailLikeCount');
+        if (el) el.textContent = data.likes;
+        showToast('❤️ 感谢点赞！');
+      }
+    }
+    async function likeComment(cid, btn) {
+      const res = await fetch(`/api/comments/${cid}/like`, { method: 'POST' });
+      const data = await res.json();
+      if (data.ok) btn.querySelector('span').textContent = data.likes;
+    }
+    async function submitComment(ev, postId) {
+      ev.preventDefault();
+      const author = document.getElementById('cAuthor').value.trim();
+      const email = document.getElementById('cEmail').value.trim();
+      const content = document.getElementById('cContent').value.trim();
+      const res = await fetch(`/api/posts/${postId}/comments`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ author, email, content, parent_id: state.replyTo || 0 })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        clearReplyTo();
+        showToast(data.moderated ? '🕒 评论已提交，等待站长审核后展示' : '✅ 评论发表成功！');
+        loadPostDetail(postId, true);
+      } else {
+        showToast('⚠️ ' + (data.error || '提交失败'));
+      }
+    }
+
+    async function renderArchive() {
+      const root = document.getElementById('appRoot');
+      const data = await fetch('/api/archive').then(r => r.json());
+      const items = data.items || [];
+      const groups = {};
+      items.forEach(p => {
+        const ym = (p.created_at || '未知').slice(0, 7);
+        (groups[ym] = groups[ym] || []).push(p);
+      });
+      const keys = Object.keys(groups).sort().reverse();
+      root.innerHTML = `
+        <div class="widget" style="max-width:860px;margin:0 auto;">
+          <h2 style="margin-bottom:18px;">🗓 文章时间线归档 (共 ${items.length} 篇)</h2>
+          ${keys.map(ym => `
+            <div class="timeline-group">
+              <h3 style="margin-bottom:10px;color:var(--accent-2);">${escHtml(ym)} (${groups[ym].length})</h3>
+              ${groups[ym].map(p => `
+                <div class="timeline-item" onclick="openPost(${p.id})">
+                  <div>
+                    <strong>${escHtml(p.title)}</strong>
+                    <span class="badge" style="margin-left:8px;">${escHtml(p.category)}</span>
+                  </div>
+                  <div style="font-size:12px;color:var(--text-muted);white-space:nowrap;">${escHtml(p.created_at.slice(0, 10))} · 👁 ${p.views}</div>
+                </div>
+              `).join('')}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function handleHashRoute() {
+      const h = location.hash;
+      if (h.startsWith('#post/')) {
+        const id = h.slice(6).split('/')[0];
+        if (id) { openPost(Number(id) || id); return; }
+      } else if (h === '#archive') {
+        goArchive(); return;
+      } else if (h === '#featured') {
+        goFeatured(); return;
+      }
+      renderHome();
+    }
+
+    (async function boot() {
+      await loadGlobals();
+      connectWs();
+      handleHashRoute();
+      window.addEventListener('hashchange', handleHashRoute);
+    })();
+  </script>
+</body>
+</html>

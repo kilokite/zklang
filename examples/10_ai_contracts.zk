@@ -1,0 +1,26 @@
+// 10: AI 原生契约 (@intent + requires + ensures) + 内置单元测试 + 纯计算沙盒兼容
+
+@intent("按单价与数量计算订单折后总价，保证非负且单价与数量均为正")
+export pure fn calcOrderTotal(unitPrice: i64, qty: i64, discountPct: i64 = 100): i64
+  requires unitPrice > 0
+  requires qty > 0
+  requires discountPct >= 0 && discountPct <= 100
+  ensures  result >= 0
+{
+  (unitPrice * qty * discountPct) / 100
+}
+
+fn main() {
+  const total = calcOrderTotal(200, 3, discountPct: 85)
+  assertEq(total, 510)
+  print(`订单总价=${total}`)
+  print("10_ai_contracts OK")
+}
+
+test "正常折扣计算" {
+  assertEq(calcOrderTotal(100, 2, 90), 180)
+}
+
+test "默认无折扣计算" {
+  assertEq(calcOrderTotal(50, 4), 200)
+}

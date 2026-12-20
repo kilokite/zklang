@@ -1,0 +1,225 @@
+import { sqlite, json, time, crypto } from "std"
+import { hashPassword } from "./auth"
+import { extractAggInt } from "./models"
+
+@intent("查询指定表的下一个自增主键 ID")
+export fn nextTableId(db: SqliteDb, tableName: string): i64 {
+  const raw = db.queryOne(`SELECT MAX(id) FROM ${tableName}`) catch "{\"max\":0}"
+  extractAggInt(raw, "max") + 1
+}
+
+@intent("读取指定 key 的站点配置值，缺失时返回默认值")
+export fn getSetting(db: SqliteDb, key: string, fallback: string): string {
+  const raw = db.queryOne(sql`SELECT val FROM settings WHERE k = ${key}`) catch ""
+  if raw.len() == 0 {
+    return fallback
+  }
+  const parsed = json.parse(raw) catch { return fallback }
+  const v = parsed.getStr("val")
+  if v.len() == 0 { fallback } else { v }
+}
+
+@intent("写入或更新站点配置项")
+export fn setSetting(db: SqliteDb, key: string, value: string): void ! string {
+  const updated = db.exec(sql`UPDATE settings SET val = ${value} WHERE k = ${key}`)?
+  if updated == 0 {
+    db.exec(sql`INSERT INTO settings (k, val) VALUES (${key}, ${value})`)?
+  }
+  Ok(())
+}
+
+@intent("写入管理后台操作审计日志")
+export fn writeAuditLog(db: SqliteDb, actor: string, action: string, target: string, detail: string) {
+  const lid = nextTableId(db, "audit_logs")
+  const now = time.nowIso()
+  const _ = db.exec(sql`INSERT INTO audit_logs (id, actor, action, target, detail, created_at) VALUES (${lid}, ${actor}, ${action}, ${target}, ${detail}, ${now})`) catch 0
+}
+
+@intent("初始化博客全部关系数据表，并在空库时自动注入高质量演示数据")
+export fn initBlogDatabase(db: SqliteDb): void ! string {
+  // 1. 建表（幂等）
+  db.exec(sql`CREATE TABLE IF NOT EXISTS users (id INTEGER, username TEXT, display_name TEXT, role TEXT, salt TEXT, pwd_hash TEXT, created_at TEXT)`)?
+  db.exec(sql`CREATE TABLE IF NOT EXISTS categories (id INTEGER, name TEXT, slug TEXT, description TEXT, color TEXT, created_at TEXT)`)?
+  db.exec(sql`CREATE TABLE IF NOT EXISTS posts (id INTEGER, title TEXT, slug TEXT, summary TEXT, content TEXT, category TEXT, tags TEXT, cover_url TEXT, author TEXT, status TEXT, pinned INTEGER, featured INTEGER, views INTEGER, likes INTEGER, read_mins INTEGER, created_at TEXT, updated_at TEXT)`)?
+  db.exec(sql`CREATE TABLE IF NOT EXISTS comments (id INTEGER, post_id INTEGER, parent_id INTEGER, author TEXT, email TEXT, content TEXT, status TEXT, is_admin INTEGER, likes INTEGER, created_at TEXT)`)?
+  db.exec(sql`CREATE TABLE IF NOT EXISTS settings (k TEXT, val TEXT)`)?
+  db.exec(sql`CREATE TABLE IF NOT EXISTS subscribers (id INTEGER, email TEXT, created_at TEXT)`)?
+  db.exec(sql`CREATE TABLE IF NOT EXISTS audit_logs (id INTEGER, actor TEXT, action TEXT, target TEXT, detail TEXT, created_at TEXT)`)?
+
+  const now = time.nowIso()
+
+  // 2. 初始化默认管理员与编辑账号（若 users 为空）
+  const userCntRaw = db.queryOne(sql`SELECT COUNT(*) FROM users`) catch "{\"count\":0}"
+  if extractAggInt(userCntRaw, "count") == 0 {
+    const adminSalt = "zk_salt_admin_01"
+    const adminHash = hashPassword(adminSalt, "admin123")
+    db.exec(sql`INSERT INTO users (id, username, display_name, role, salt, pwd_hash, created_at) VALUES (1, "admin", "站长 · 林墨", "admin", ${adminSalt}, ${adminHash}, ${now})`)?
+
+    const editorSalt = "zk_salt_editor_02"
+    const editorHash = hashPassword(editorSalt, "editor123")
+    db.exec(sql`INSERT INTO users (id, username, display_name, role, salt, pwd_hash, created_at) VALUES (2, "editor", "专栏编辑 · 苏瑾", "editor", ${editorSalt}, ${editorHash}, ${now})`)?
+  }
+
+  // 3. 初始化默认站点设置
+  const setCntRaw = db.queryOne(sql`SELECT COUNT(*) FROM settings`) catch "{\"count\":0}"
+  if extractAggInt(setCntRaw, "count") == 0 {
+    setSetting(db, "site_title", "ZK Pulse · 极客技术博客")?
+    setSetting(db, "site_subtitle", "由 zk 语言原生单文件编译驱动 · 零外部运行时 · 全栈 C11 引擎")?
+    setSetting(db, "announcement", "欢迎体验 zk v0.4 全栈博客：支持 Markdown 实时渲染、嵌套评论、全文搜索、RSS/Sitemap、WebSocket 实时动态与完整后台 CMS！")?
+    setSetting(db, "author_name", "林墨 (zk Core Team)")?
+    setSetting(db, "author_bio", "编译器与系统工程爱好者，专注函数式组合、零开销抽象与 AI 原生开发工具链。")?
+    setSetting(db, "comment_auto_approve", "1")?
+    setSetting(db, "posts_per_page", "6")?
+    setSetting(db, "accent_color", "#6366f1")?
+  }
+
+  // 4. 初始化默认分类
+  const catCntRaw = db.queryOne(sql`SELECT COUNT(*) FROM categories`) catch "{\"count\":0}"
+  if extractAggInt(catCntRaw, "count") == 0 {
+    db.exec(sql`INSERT INTO categories (id, name, slug, description, color, created_at) VALUES (1, "语言设计", "lang-design", "类型系统、Borrow Checker、函数式组合与语法糖设计笔记", "#6366f1", ${now})`)?
+    db.exec(sql`INSERT INTO categories (id, name, slug, description, color, created_at) VALUES (2, "系统与后端", "systems", "原生 C11 后端、高并发多线程、嵌入式数据库与网络协议", "#0ea5e9", ${now})`)?
+    db.exec(sql`INSERT INTO categories (id, name, slug, description, color, created_at) VALUES (3, "AI 工程", "ai-engineering", "AI 原生工具链、契约编程、语义索引与自动化代码审计", "#10b981", ${now})`)?
+    db.exec(sql`INSERT INTO categories (id, name, slug, description, color, created_at) VALUES (4, "前端与 WASM", "web-wasm", "WebAssembly 1.0、极简零依赖前端与实时通信实践", "#f59e0b", ${now})`)?
+  }
+
+  // 5. 初始化精选演示文章
+  const postCntRaw = db.queryOne(sql`SELECT COUNT(*) FROM posts`) catch "{\"count\":0}"
+  if extractAggInt(postCntRaw, "count") == 0 {
+    const body1 = """
+    # 为什么我们用 zk 写出一个单文件全栈博客？
+
+    大多数现代博客系统需要拼接 **Node.js + Express + Nginx + SQLite DLL + 构建工具链**，部署动辄上百兆依赖。而你现在浏览的这个完整站点（包含前台展示、管理后台、Markdown 渲染、评论审核、RSS 订阅与 WebSocket 实时通知），全部编译自同一门 **`zk` 编程语言**。
+
+    ## 核心架构亮点
+
+    - **单文件零依赖部署**：前端 `index.html` 与后台 `admin.html` 通过 `comptime embed(...)` 在编译期直接打包进二进制，不依赖外部目录或 DLL。
+    - **编译期防注入 SQL**：所有查询使用 `sql` 标记模板，`${var}` 自动转为 `?` 参数化绑定，从语法层彻底杜绝 SQL 注入。
+    - **函数式管道与契约**：业务校验函数标记为 `pure fn` 并附带 `requires` / `ensures` 契约与 `@intent` 语义标注。
+
+    ```zk
+    @intent("估算文章阅读时间")
+    pure fn estimateReadMinutes(content: string): i64
+      ensures result >= 1
+    {
+      content.len() / 450 + 1
+    }
+    ```
+
+    > 提示：你可以点击右上角进入 **管理后台**（默认账号 `admin` / `admin123`），试试发布新文章、置顶、审核评论或导出完整 JSON 备份！
+    """
+
+    const body2 = """
+    # 深入浅出：zk 的四条函数式数据流管道
+
+    在 `zk` 中，我们摒弃了繁琐的 OOP 深层继承树，全面拥抱**纯函数 + 结构化组合 + 管道编程**。
+
+    ## 四条管道各司其职
+
+    1. **数据管道 `|>`**：把上游结果精准喂入下游函数，支持 `_` 占位插槽。
+    2. **函数合成 `>>`**：将多个纯函数拼装成零开销复合变换 `f >> g >> h`。
+    3. **铁路错误管道 `|?>`**：`Result` 成功继续流动，失败自动短路透传 `Err`。
+    4. **多核并行管道 `||>`**：自动调度原生 OS 线程池，编译期由 Borrow Checker 拦死数据竞争。
+
+    ```zk
+    const total = orders
+      .filter(_.paid && _.amount > 100)
+      .map(_.amount * 9 / 10)
+      .take(10)
+      .sum()
+    ```
+
+    ## 零开销短路循环融合
+
+    编译器会自动把上述 `.filter().map().take().sum()` 融合成**单个栈上 C11 `for` 循环**，零中间数组堆分配，性能直追手写 C/Rust。
+    """
+
+    const body3 = """
+    # 简化版 Borrow Checker：开发丝滑，发布零开销
+
+    很多工程师喜欢 Rust 的内存安全，却被满屏的 `'a` 生命周期标注劝退。`zk` 引入了**双模式内存策略**：
+
+    ## 开发模式 (`--dev`) vs 发布模式 (`--release`)
+
+    - **`--dev` 模式**：遇到可兜底的转移后使用冲突时，编译器自动插入 `.clone()` 并打印清晰的中文黄色优化提示，不打断你的原型节奏。
+    - **`--release` 模式**：严格执行零开销借用规则，输出带机器可应用 `FixIt` 补丁的硬报错，一行 **`zk fix`** 即可自动修复。
+
+    ## FBIP 原地内存复用
+
+    配合不可变更新语法 `const next = post with { views: post.views + 1 }`，当所有权唯一时后端直接复用原结构体内存，做到既享受不可变语义的清晰，又零额外拷贝。
+    """
+
+    const body4 = """
+    # AI 原生编程语言：如何让 LLM 写代码零幻觉？
+
+    传统编程语言是为人类在文本编辑器里逐行敲字设计的，而 `zk` 从第一天起就为 **人机协同与 AI Agent 工程** 做了全链路设计：
+
+    ## 五大 AI 友好机制
+
+    - **`@intent("...")` 一等意图标注**：函数意图直接进入 AST，配合 `zk map --ai` 为大模型提供极省 Token 的项目语义骨架。
+    - **`zk doc --json` 离线检索**：AI 可随时精准查询标准库签名，彻底消灭 API 幻觉。
+    - **`zk check --diagnostics=json` + `zk fix`**：结构化报错附带确定性 AST 补丁，实现“生成 -> 检查 -> 自动修复”闭环。
+    - **`zk audit` 健康度评分**：自动统计纯函数占比、契约覆盖率、Trait 规范度与克隆热点。
+    - **`--sandbox=pure|readonly` 能力沙盒**：安全隔离 AI 生成的插件与脚本。
+    """
+
+    const body5 = """
+    # 纯 Rust 零依赖 WebAssembly 1.0 后端实战
+
+    除了编译为原生 C11 可执行文件，`zk v0.3+` 还内置了纯 Rust 编写的零外部依赖 **WebAssembly 1.0 后端**。
+
+    ## 一条命令产出 .wasm 与 .wat
+
+    ```bash
+    zk build --target wasm32 --emit-wat examples/16_wasm_module.zk
+    ```
+
+    无需安装 LLVM、Emscripten 或 Binaryen，`zk` 直接发射合规的 LEB128 编码 WASM 二进制模块，在浏览器或 Node.js 中通过 `WebAssembly.instantiate` 即可原生高速运行。
+
+    - 支持 `i64` / `f64` / `bool` 与顶层 `comptime const`
+    - 支持 `if/else`、`while`、`loop/break/continue`、`for i in a..b` 与递归
+    - 适合与博客前端配合，将高频计算逻辑直接下沉到浏览器端执行
+    """
+
+    const body6 = """
+    # [草稿] zk v0.5 路线图：增量编译与分布式 KV 引擎思考
+
+    本文为后台演示草稿文章，普通访客在前台不可见，仅在管理后台的 **草稿箱** 中展示与编辑。
+
+    ## 规划清单
+
+    - 模块级增量 C11 编译缓存
+    - 内置 SQLite 支持多表 `JOIN` 与 `GROUP BY`
+    - 交互式在线 Playground（基于 `zk --target wasm32`）
+    """
+
+    db.exec(sql`INSERT INTO posts (id, title, slug, summary, content, category, tags, cover_url, author, status, pinned, featured, views, likes, read_mins, created_at, updated_at) VALUES (1, "为什么我们用 zk 写出一个单文件全栈博客？", "why-fullstack-blog-in-zk", "从零外部依赖单文件打包、编译期防注入 SQL 到完整后台 CMS，全景拆解 zk 全栈博客架构。", ${body1}, "系统与后端", "zk,全栈,SQLite,架构", "linear-gradient(135deg,#6366f1 0%,#0ea5e9 100%)", "站长 · 林墨", "published", 1, 1, 328, 42, 3, "2026-12-18 10:20:00", ${now})`)?
+    db.exec(sql`INSERT INTO posts (id, title, slug, summary, content, category, tags, cover_url, author, status, pinned, featured, views, likes, read_mins, created_at, updated_at) VALUES (2, "深入浅出：zk 的四条函数式数据流管道", "zk-four-functional-pipelines", "详解 |>、>>、|?>、||> 四条管道如何与零开销短路循环融合协同工作，写出优雅又极速的代码。", ${body2}, "语言设计", "函数式,管道,性能优化,zk", "linear-gradient(135deg,#8b5cf6 0%,#ec4899 100%)", "站长 · 林墨", "published", 0, 1, 215, 31, 3, "2026-12-18 16:45:00", ${now})`)?
+    db.exec(sql`INSERT INTO posts (id, title, slug, summary, content, category, tags, cover_url, author, status, pinned, featured, views, likes, read_mins, created_at, updated_at) VALUES (3, "简化版 Borrow Checker：开发丝滑，发布零开销", "simplified-borrow-checker", "告别满屏生命周期标注，探索 --dev 自动兜底、--release 零拷贝校验与 FBIP 原地复用机制。", ${body3}, "语言设计", "BorrowChecker,内存安全,FBIP", "linear-gradient(135deg,#0ea5e9 0%,#10b981 100%)", "专栏编辑 · 苏瑾", "published", 0, 0, 189, 27, 2, "2026-12-19 09:15:00", ${now})`)?
+    db.exec(sql`INSERT INTO posts (id, title, slug, summary, content, category, tags, cover_url, author, status, pinned, featured, views, likes, read_mins, created_at, updated_at) VALUES (4, "AI 原生编程语言：如何让 LLM 写代码零幻觉？", "ai-native-programming-language", "剖析 @intent 意图标注、zk map --ai、zk doc --json、zk audit 与沙盒隔离如何重塑人机协作。", ${body4}, "AI 工程", "AI原生,契约编程,工具链,zk", "linear-gradient(135deg,#10b981 0%,#14b8a6 100%)", "站长 · 林墨", "published", 0, 1, 274, 38, 2, "2026-12-19 14:30:00", ${now})`)?
+    db.exec(sql`INSERT INTO posts (id, title, slug, summary, content, category, tags, cover_url, author, status, pinned, featured, views, likes, read_mins, created_at, updated_at) VALUES (5, "纯 Rust 零依赖 WebAssembly 1.0 后端实战", "zero-dep-wasm-backend", "不依赖 LLVM 或 Binaryen，直接由 zk 编译器发射标准 .wasm 二进制并在浏览器与 Node.js 中运行。", ${body5}, "前端与 WASM", "WebAssembly,Rust,编译器", "linear-gradient(135deg,#f59e0b 0%,#ef4444 100%)", "专栏编辑 · 苏瑾", "published", 0, 0, 146, 19, 2, "2026-12-19 21:00:00", ${now})`)?
+    db.exec(sql`INSERT INTO posts (id, title, slug, summary, content, category, tags, cover_url, author, status, pinned, featured, views, likes, read_mins, created_at, updated_at) VALUES (6, "[草稿] zk v0.5 路线图：增量编译与分布式 KV 引擎思考", "zk-v05-roadmap-draft", "仅管理后台可见的草稿箱示例，用于演示草稿编辑、一键发布与回收站流转。", ${body6}, "系统与后端", "路线图,草稿,zk", "linear-gradient(135deg,#475569 0%,#1e293b 100%)", "站长 · 林墨", "draft", 0, 0, 12, 0, 1, "2026-12-20 01:10:00", ${now})`)?
+  }
+
+  // 6. 初始化演示评论（含嵌套回复与待审核评论）
+  const cmtCntRaw = db.queryOne(sql`SELECT COUNT(*) FROM comments`) catch "{\"count\":0}"
+  if extractAggInt(cmtCntRaw, "count") == 0 {
+    db.exec(sql`INSERT INTO comments (id, post_id, parent_id, author, email, content, status, is_admin, likes, created_at) VALUES (1, 1, 0, "陈思远", "chen@example.com", "单文件打包直接把前端和管理后台焊死进 exe，启动毫秒级也太爽了！", "approved", 0, 9, "2026-12-18 11:05:00")`)?
+    db.exec(sql`INSERT INTO comments (id, post_id, parent_id, author, email, content, status, is_admin, likes, created_at) VALUES (2, 1, 1, "站长 · 林墨", "admin@zk.dev", "感谢支持！而且后台所有写入操作都会自动落盘到嵌入式数据库，重启不丢数据。", "approved", 1, 5, "2026-12-18 11:20:00")`)?
+    db.exec(sql`INSERT INTO comments (id, post_id, parent_id, author, email, content, status, is_admin, likes, created_at) VALUES (3, 2, 0, "陆晓峰", "lu@dev.io", "铁路管道 |?> 和短路循环融合写业务逻辑真的非常舒服，兼具可读性和 C 级速度。", "approved", 0, 6, "2026-12-18 18:10:00")`)?
+    db.exec(sql`INSERT INTO comments (id, post_id, parent_id, author, email, content, status, is_admin, likes, created_at) VALUES (4, 4, 0, "AI 架构师小周", "zhou@ai.org", "希望能尽快在后台看到 zk audit 的实时质量面板，催更！", "pending", 0, 1, "2026-12-19 19:40:00")`)?
+  }
+
+  // 7. 初始化演示订阅者与审计日志
+  const subCntRaw = db.queryOne(sql`SELECT COUNT(*) FROM subscribers`) catch "{\"count\":0}"
+  if extractAggInt(subCntRaw, "count") == 0 {
+    db.exec(sql`INSERT INTO subscribers (id, email, created_at) VALUES (1, "dev@zk-lang.org", ${now})`)?
+    db.exec(sql`INSERT INTO subscribers (id, email, created_at) VALUES (2, "architect@cloud.io", ${now})`)?
+  }
+
+  const logCntRaw = db.queryOne(sql`SELECT COUNT(*) FROM audit_logs`) catch "{\"count\":0}"
+  if extractAggInt(logCntRaw, "count") == 0 {
+    writeAuditLog(db, "system", "init", "database", "初始化博客数据表与 6 篇演示文章、4 个分类、4 条评论")
+  }
+
+  Ok(())
+}

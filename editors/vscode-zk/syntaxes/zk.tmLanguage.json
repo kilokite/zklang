@@ -1,0 +1,303 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "zk",
+  "scopeName": "source.zk",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#attributes" },
+    { "include": "#declarations" },
+    { "include": "#strings" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#stdlib-modules" },
+    { "include": "#operators" },
+    { "include": "#numbers" },
+    { "include": "#functions" },
+    { "include": "#properties" },
+    { "include": "#user-types" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.zk",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.zk",
+          "begin": "/\\*",
+          "end": "\\*/",
+          "patterns": [
+            { "include": "#comments" }
+          ]
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "match": "(@[A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "entity.name.tag.decorator.zk" }
+          }
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.function.zk" },
+            "2": { "name": "entity.name.function.zk" }
+          }
+        },
+        {
+          "match": "\\b(struct|enum|type|trait)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.zk" },
+            "2": { "name": "entity.name.type.zk" }
+          }
+        },
+        {
+          "match": "\\b(impl)\\s+([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(for)\\s+([A-Za-z_][A-Za-z0-9_]*))?",
+          "captures": {
+            "1": { "name": "storage.type.zk" },
+            "2": { "name": "entity.name.type.zk" },
+            "3": { "name": "keyword.control.zk" },
+            "4": { "name": "entity.name.type.zk" }
+          }
+        },
+        {
+          "match": "\\b(import)\\s+(c)\\s+(\"[^\"]*\")",
+          "captures": {
+            "1": { "name": "keyword.control.import.zk" },
+            "2": { "name": "storage.modifier.zk" },
+            "3": { "name": "string.quoted.double.zk" }
+          }
+        },
+        {
+          "match": "\\b(extern)\\s+(c)\\s+(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.modifier.zk" },
+            "2": { "name": "storage.modifier.zk" },
+            "3": { "name": "storage.type.function.zk" },
+            "4": { "name": "entity.name.function.zk" }
+          }
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.zk",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            { "name": "constant.character.escape.zk", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.quoted.double.zk",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.zk", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.quoted.single.zk",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            { "name": "constant.character.escape.zk", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.template.sql.zk",
+          "begin": "\\b(sql)(`)",
+          "beginCaptures": {
+            "1": { "name": "support.function.tag.zk" },
+            "2": { "name": "punctuation.definition.string.template.begin.zk" }
+          },
+          "end": "`",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.template.end.zk" }
+          },
+          "patterns": [
+            { "include": "#template-interpolation" },
+            {
+              "name": "keyword.other.sql.zk",
+              "match": "\\b(?i:SELECT|FROM|WHERE|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|IF|NOT|EXISTS|ORDER|BY|ASC|DESC|LIMIT|AND|OR|LIKE|BEGIN|COMMIT|ROLLBACK|COUNT|SUM|AVG|INT|TEXT|REAL)\\b"
+            },
+            { "name": "constant.character.escape.zk", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.regexp.zk",
+          "begin": "\\b(re)(`)",
+          "beginCaptures": {
+            "1": { "name": "support.function.tag.zk" },
+            "2": { "name": "punctuation.definition.string.template.begin.zk" }
+          },
+          "end": "`",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.template.end.zk" }
+          },
+          "patterns": [
+            { "name": "constant.character.escape.regexp.zk", "match": "\\\\[dDwWsS.\\^$*+?()\\[\\]{}|\\\\]" },
+            { "name": "keyword.operator.quantifier.regexp.zk", "match": "[*+?]|\\{[0-9]+(,[0-9]*)?\\}" },
+            { "name": "keyword.control.anchor.regexp.zk", "match": "[\\^$|]" }
+          ]
+        },
+        {
+          "name": "string.template.zk",
+          "begin": "(?:\\b(json))?(`)",
+          "beginCaptures": {
+            "1": { "name": "support.function.tag.zk" },
+            "2": { "name": "punctuation.definition.string.template.begin.zk" }
+          },
+          "end": "`",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.template.end.zk" }
+          },
+          "patterns": [
+            { "name": "constant.character.escape.zk", "match": "\\\\." },
+            { "include": "#template-interpolation" }
+          ]
+        }
+      ]
+    },
+    "template-interpolation": {
+      "name": "meta.template.expression.zk",
+      "begin": "\\$\\{",
+      "beginCaptures": {
+        "0": { "name": "punctuation.definition.template-expression.begin.zk" }
+      },
+      "end": "(?:(:\\.[0-9]+))?(\\})",
+      "endCaptures": {
+        "1": { "name": "constant.other.format-spec.zk" },
+        "2": { "name": "punctuation.definition.template-expression.end.zk" }
+      },
+      "patterns": [
+        { "include": "$self" }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.zk",
+          "match": "\\b(if|else|match|for|in|while|loop|break|continue|return|defer|catch|or|with|requires|ensures|test|spawn|await|import|export|from|as)\\b"
+        },
+        {
+          "name": "storage.type.zk",
+          "match": "\\b(const|let|fn|type|struct|enum|trait|impl)\\b"
+        },
+        {
+          "name": "storage.modifier.zk",
+          "match": "\\b(pure|async|comptime|extern|mut|move)\\b"
+        },
+        {
+          "name": "variable.language.this.zk",
+          "match": "\\bself\\b"
+        },
+        {
+          "name": "constant.language.zk",
+          "match": "\\b(true|false|null|Ok|Err|Some|None)\\b"
+        },
+        {
+          "name": "variable.language.placeholder.zk",
+          "match": "(?<![A-Za-z0-9_])_(?![A-Za-z0-9_])"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.zk",
+          "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|int|usize|f32|f64|float|number|bool|boolean|string|str|void|unit|never)\\b"
+        },
+        {
+          "name": "support.class.builtin.zk",
+          "match": "\\b(Json|Regex|SqliteDb|SqlQuery|HttpServer|HttpRequest|HttpReq|HttpResponse|HttpResp|Map|Array|Option|Result|Task|Promise|Channel|Mutex)\\b"
+        }
+      ]
+    },
+    "stdlib-modules": {
+      "patterns": [
+        {
+          "match": "\\b(fs|path|json|yaml|regex|crypto|http|sqlite|math|time|js|sync|env|io)\\b(?=\\.)",
+          "captures": {
+            "1": { "name": "support.class.module.zk" }
+          }
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.pipeline.zk",
+          "match": "\\|\\?>|\\|\\|>|\\|>|>>"
+        },
+        {
+          "name": "keyword.operator.comparison.zk",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.logical.zk",
+          "match": "&&|\\|\\||!"
+        },
+        {
+          "name": "keyword.operator.assignment.zk",
+          "match": "\\?\\?=|\\+=|-=|\\*=|/=|="
+        },
+        {
+          "name": "keyword.operator.misc.zk",
+          "match": "\\?\\?|\\?\\.|\\?|=>|->|\\.\\.=|\\.\\.\\.|\\.\\.|#\\{|&|\\||\\bis\\b"
+        },
+        {
+          "name": "keyword.operator.arithmetic.zk",
+          "match": "[+\\-*/%]"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.hex.zk", "match": "\\b0[xX][0-9a-fA-F_]+\\b" },
+        { "name": "constant.numeric.binary.zk", "match": "\\b0[bB][01_]+\\b" },
+        { "name": "constant.numeric.float.zk", "match": "\\b[0-9][0-9_]*\\.[0-9_]+([eE][+-]?[0-9_]+)?\\b" },
+        { "name": "constant.numeric.integer.zk", "match": "\\b[0-9][0-9_]*\\b" }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.zk",
+          "match": "\\b(print|println|eprintln|assert|assertEq|panic|len|toString|parseInt|parseFloat|abs|min|max|clamp|sleepMs|nowMs|envGet|args|channel|mutex|embed|embedJson|validateJson)\\b(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.function.zk",
+          "match": "\\b([a-z_][A-Za-z0-9_]*)\\s*(?=<[^>]+>\\s*\\(|\\()"
+        }
+      ]
+    },
+    "properties": {
+      "patterns": [
+        {
+          "match": "(?:\\.|\\?\\.)([a-zA-Z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "variable.other.property.zk" }
+          }
+        }
+      ]
+    },
+    "user-types": {
+      "patterns": [
+        {
+          "name": "entity.name.type.zk",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    }
+  }
+}

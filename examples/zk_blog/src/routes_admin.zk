@@ -1,0 +1,592 @@
+import { http, sqlite, json, time, crypto } from "std"
+import {
+  slugify,
+  estimateReadMinutes,
+  extractExcerpt,
+  normalizePostStatus,
+  normalizeCommentStatus,
+  parseIntOr,
+  jsonErr,
+  jsonOkMsg,
+  extractAggInt,
+} from "./models"
+import { hashPassword, signSessionToken, authenticateReq } from "./auth"
+import { nextTableId, getSetting, setSetting, writeAuditLog } from "./db"
+import { queryFilteredPostsJson } from "./routes_public"
+
+@intent("注册全部受 JWT 保护的管理后台认证、文章 CRUD、评论审核、分类、设置、备份与审计 API")
+export fn registerAdminRoutes(app: HttpServer, db: SqliteDb) {
+  // ==================== 1. 认证与账号安全 ====================
+
+  app.post("/api/auth/login", (req) => {
+    const body = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+    const username = body.getStr("username").trim()
+    const password = body.getStr("password")
+    if username.len() == 0 || password.len() == 0 {
+      return jsonErr("请输入用户名和密码", 400)
+    }
+    const userRaw = db.queryOne(sql`SELECT * FROM users WHERE username = ${username}`) catch ""
+    if userRaw.len() == 0 {
+      return jsonErr("用户名或密码错误", 401)
+    }
+    const u = json.parse(userRaw) catch json`{}`
+    const salt = u.getStr("salt")
+    const expectedHash = u.getStr("pwd_hash")
+    const actualHash = hashPassword(salt, password)
+    if actualHash != expectedHash {
+      return jsonErr("用户名或密码错误", 401)
+    }
+    const uid = u.getInt("id")
+    const dname = u.getStr("display_name")
+    const role = u.getStr("role")
+    const token = signSessionToken(uid, username, dname, role)
+    writeAuditLog(db, username, "login", "admin_console", `管理员 ${dname} 登录成功`)
+    const respBody = `{"ok":true,"token":${json.escape(token)},"user":{"id":${uid},"username":${json.escape(username)},"displayName":${json.escape(dname)},"role":${json.escape(role)}}}`
+    http.json(respBody, 200).withCookie("zk_blog_token", token, 86400)
+  })
+
+  app.get("/api/auth/me", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未登录或会话令牌已失效", 401)
+    }
+    const body = `{"ok":true,"user":{"id":${user.id},"username":${json.escape(user.username)},"displayName":${json.escape(user.displayName)},"role":${json.escape(user.role)}}}`
+    http.json(body, 200)
+  })
+
+  app.post("/api/auth/password", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("请先登录管理后台", 401)
+    }
+    const body = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+    const oldPwd = body.getStr("oldPassword")
+    const newPwd = body.getStr("newPassword")
+    if newPwd.len() < 6 {
+      return jsonErr("新密码长度至少为 6 位", 400)
+    }
+    const userRaw = db.queryOne(sql`SELECT * FROM users WHERE id = ${user.id}`) catch ""
+    if userRaw.len() == 0 {
+      return jsonErr("用户不存在", 404)
+    }
+    const u = json.parse(userRaw) catch json`{}`
+    if hashPassword(u.getStr("salt"), oldPwd) != u.getStr("pwd_hash") {
+      return jsonErr("原密码不正确", 400)
+    }
+    const newSalt = crypto.randomHex(8)
+    const newHash = hashPassword(newSalt, newPwd)
+    const _ = db.exec(sql`UPDATE users SET salt = ${newSalt}, pwd_hash = ${newHash} WHERE id = ${user.id}`) catch 0
+    writeAuditLog(db, user.username, "change_password", user.username, "更新登录密码并重新加盐")
+    jsonOkMsg("密码修改成功")
+  })
+
+  // ==================== 2. 仪表盘统计与数据分析 ====================
+
+  app.get("/api/admin/stats", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问，请先登录", 401)
+    }
+    const totalPosts = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM posts`) catch "{\"count\":0}", "count")
+    const pubPosts = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM posts WHERE status = "published"`) catch "{\"count\":0}", "count")
+    const draftPosts = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM posts WHERE status = "draft"`) catch "{\"count\":0}", "count")
+    const trashPosts = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM posts WHERE status = "trash"`) catch "{\"count\":0}", "count")
+
+    const totalViews = extractAggInt(db.queryOne(sql`SELECT SUM(views) FROM posts`) catch "{\"sum\":0}", "sum")
+    const totalLikes = extractAggInt(db.queryOne(sql`SELECT SUM(likes) FROM posts`) catch "{\"sum\":0}", "sum")
+
+    const totalCmts = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM comments`) catch "{\"count\":0}", "count")
+    const appCmts = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM comments WHERE status = "approved"`) catch "{\"count\":0}", "count")
+    const pendCmts = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM comments WHERE status = "pending"`) catch "{\"count\":0}", "count")
+    const spamCmts = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM comments WHERE status = "spam"`) catch "{\"count\":0}", "count")
+
+    const catsCount = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM categories`) catch "{\"count\":0}", "count")
+    const subsCount = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM subscribers`) catch "{\"count\":0}", "count")
+
+    const topPosts = db.query(sql`SELECT id, title, category, views, likes, status FROM posts WHERE status = "published" ORDER BY views DESC LIMIT 5`) catch "[]"
+    const recentCmts = db.query(sql`SELECT * FROM comments ORDER BY id DESC LIMIT 6`) catch "[]"
+    const recentLogs = db.query(sql`SELECT * FROM audit_logs ORDER BY id DESC LIMIT 8`) catch "[]"
+
+    // 分类维度柱状图数据
+    const catsRaw = db.query(sql`SELECT name, color FROM categories ORDER BY id ASC`) catch "[]"
+    const cats = json.parse(catsRaw) catch json`[]`
+    let catStats: string[] = []
+    for i in 0..cats.len() {
+      const c = cats.at(i)
+      const cname = c.getStr("name")
+      const ccolor = c.getStr("color")
+      const cnt = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM posts WHERE category = ${cname} AND status != "trash"`) catch "{\"count\":0}", "count")
+      const vws = extractAggInt(db.queryOne(sql`SELECT SUM(views) FROM posts WHERE category = ${cname}`) catch "{\"sum\":0}", "sum")
+      catStats.push(`{"name":${json.escape(cname)},"color":${json.escape(ccolor)},"posts":${cnt},"views":${vws}}`)
+    }
+
+    const body = `{"ok":true,"posts":{"total":${totalPosts},"published":${pubPosts},"draft":${draftPosts},"trash":${trashPosts}},"engagement":{"totalViews":${totalViews},"totalLikes":${totalLikes}},"comments":{"total":${totalCmts},"approved":${appCmts},"pending":${pendCmts},"spam":${spamCmts}},"categoriesCount":${catsCount},"subscribersCount":${subsCount},"topPosts":${topPosts},"recentComments":${recentCmts},"recentLogs":${recentLogs},"categoryStats":[${catStats.join(",")}]}`
+    http.json(body, 200)
+  })
+
+  // ==================== 3. 文章完整增删改查 (CRUD + 批量 + 回收站) ====================
+
+  app.get("/api/admin/posts", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const statusRaw = req.queryParam("status").trim()
+    const statusFilter = if statusRaw.len() == 0 { "all" } else { statusRaw }
+    const category = req.queryParam("category")
+    const q = req.queryParam("q")
+    const page = parseIntOr(req.queryParam("page"), 1)
+    const pageSize = parseIntOr(req.queryParam("pageSize"), 20)
+    const res = queryFilteredPostsJson(db, statusFilter, category, "", q, false, "latest", page, pageSize)
+    http.json(res, 200)
+  })
+
+  app.get("/api/admin/posts/:id", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const pid = parseIntOr(req.param("id"), -1)
+    const raw = db.queryOne(sql`SELECT * FROM posts WHERE id = ${pid}`) catch ""
+    if raw.len() == 0 {
+      return jsonErr("未找到文章", 404)
+    }
+    http.json(`{"ok":true,"post":${raw}}`, 200)
+  })
+
+  app.post("/api/admin/posts", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const body = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+    const title = body.getStr("title").trim()
+    const content = body.getStr("content")
+    if title.len() < 1 {
+      return jsonErr("文章标题不能为空", 400)
+    }
+    if content.trim().len() < 1 {
+      return jsonErr("文章正文不能为空", 400)
+    }
+    const pid = nextTableId(db, "posts")
+    const slugIn = body.getStr("slug").trim()
+    const slug = if slugIn.len() > 0 { slugify(slugIn) } else { `${slugify(title)}-${pid}` }
+    const sumIn = body.getStr("summary").trim()
+    const summary = if sumIn.len() > 0 { sumIn } else { extractExcerpt(content, 140) }
+    const catIn = body.getStr("category").trim()
+    const category = if catIn.len() > 0 { catIn } else { "语言设计" }
+    const tags = body.getStr("tags").trim()
+    const coverIn = body.getStr("cover_url").trim()
+    const coverUrl = if coverIn.len() > 0 { coverIn } else { "linear-gradient(135deg,#6366f1 0%,#0ea5e9 100%)" }
+    const status = normalizePostStatus(if body.has("status") { body.getStr("status") } else { "published" })
+    const pinned = if body.getBool("pinned") || body.getInt("pinned") == 1 { 1 } else { 0 }
+    const featured = if body.getBool("featured") || body.getInt("featured") == 1 { 1 } else { 0 }
+    const readMins = estimateReadMinutes(content)
+    const now = time.nowIso()
+
+    const inserted = db.exec(sql`INSERT INTO posts (id, title, slug, summary, content, category, tags, cover_url, author, status, pinned, featured, views, likes, read_mins, created_at, updated_at) VALUES (${pid}, ${title}, ${slug}, ${summary}, ${content}, ${category}, ${tags}, ${coverUrl}, ${user.displayName}, ${status}, ${pinned}, ${featured}, 0, 0, ${readMins}, ${now}, ${now})`) catch 0
+    if inserted == 0 {
+      return jsonErr("创建文章失败", 500)
+    }
+    writeAuditLog(db, user.username, "create_post", `post#${pid}`, `创建文章《${title}》(${status})`)
+    if status == "published" {
+      const wsEvt = `{"type":"post_published","postId":${pid},"title":${json.escape(title)}}`
+      const _ = app.wsBroadcast("/ws/live", wsEvt)
+    }
+    const created = db.queryOne(sql`SELECT * FROM posts WHERE id = ${pid}`) catch "{}"
+    http.json(`{"ok":true,"post":${created}}`, 201)
+  })
+
+  app.put("/api/admin/posts/:id", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const pid = parseIntOr(req.param("id"), -1)
+    const oldRaw = db.queryOne(sql`SELECT * FROM posts WHERE id = ${pid}`) catch ""
+    if oldRaw.len() == 0 {
+      return jsonErr("文章不存在", 404)
+    }
+    const oldObj = json.parse(oldRaw) catch json`{}`
+    const body = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+
+    const title = if body.has("title") && body.getStr("title").trim().len() > 0 { body.getStr("title").trim() } else { oldObj.getStr("title") }
+    const content = if body.has("content") { body.getStr("content") } else { oldObj.getStr("content") }
+    const slug = if body.has("slug") && body.getStr("slug").trim().len() > 0 { slugify(body.getStr("slug")) } else { oldObj.getStr("slug") }
+    const summary = if body.has("summary") && body.getStr("summary").trim().len() > 0 { body.getStr("summary").trim() } else { extractExcerpt(content, 140) }
+    const category = if body.has("category") && body.getStr("category").trim().len() > 0 { body.getStr("category").trim() } else { oldObj.getStr("category") }
+    const tags = if body.has("tags") { body.getStr("tags").trim() } else { oldObj.getStr("tags") }
+    const coverUrl = if body.has("cover_url") && body.getStr("cover_url").trim().len() > 0 { body.getStr("cover_url").trim() } else { oldObj.getStr("cover_url") }
+    const status = if body.has("status") { normalizePostStatus(body.getStr("status")) } else { oldObj.getStr("status") }
+    const pinned = if body.has("pinned") { if body.getBool("pinned") || body.getInt("pinned") == 1 { 1 } else { 0 } } else { oldObj.getInt("pinned") }
+    const featured = if body.has("featured") { if body.getBool("featured") || body.getInt("featured") == 1 { 1 } else { 0 } } else { oldObj.getInt("featured") }
+    const readMins = estimateReadMinutes(content)
+    const now = time.nowIso()
+
+    const _ = db.exec(sql`UPDATE posts SET title = ${title}, slug = ${slug}, summary = ${summary}, content = ${content}, category = ${category}, tags = ${tags}, cover_url = ${coverUrl}, status = ${status}, pinned = ${pinned}, featured = ${featured}, read_mins = ${readMins}, updated_at = ${now} WHERE id = ${pid}`) catch 0
+    writeAuditLog(db, user.username, "update_post", `post#${pid}`, `更新文章《${title}》`)
+    const updated = db.queryOne(sql`SELECT * FROM posts WHERE id = ${pid}`) catch "{}"
+    http.json(`{"ok":true,"post":${updated}}`, 200)
+  })
+
+  app.patch("/api/admin/posts/:id/status", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const pid = parseIntOr(req.param("id"), -1)
+    const oldRaw = db.queryOne(sql`SELECT * FROM posts WHERE id = ${pid}`) catch ""
+    if oldRaw.len() == 0 {
+      return jsonErr("文章不存在", 404)
+    }
+    const oldObj = json.parse(oldRaw) catch json`{}`
+    const body = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+    const status = if body.has("status") { normalizePostStatus(body.getStr("status")) } else { oldObj.getStr("status") }
+    const pinned = if body.has("pinned") { if body.getBool("pinned") || body.getInt("pinned") == 1 { 1 } else { 0 } } else { oldObj.getInt("pinned") }
+    const featured = if body.has("featured") { if body.getBool("featured") || body.getInt("featured") == 1 { 1 } else { 0 } } else { oldObj.getInt("featured") }
+    const now = time.nowIso()
+    const _ = db.exec(sql`UPDATE posts SET status = ${status}, pinned = ${pinned}, featured = ${featured}, updated_at = ${now} WHERE id = ${pid}`) catch 0
+    writeAuditLog(db, user.username, "patch_post", `post#${pid}`, `状态=${status}, 置顶=${pinned}, 精选=${featured}`)
+    const updated = db.queryOne(sql`SELECT * FROM posts WHERE id = ${pid}`) catch "{}"
+    http.json(`{"ok":true,"post":${updated}}`, 200)
+  })
+
+  app.delete("/api/admin/posts/:id", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const pid = parseIntOr(req.param("id"), -1)
+    const oldRaw = db.queryOne(sql`SELECT id, title, status FROM posts WHERE id = ${pid}`) catch ""
+    if oldRaw.len() == 0 {
+      return jsonErr("文章不存在", 404)
+    }
+    const oldObj = json.parse(oldRaw) catch json`{}`
+    const title = oldObj.getStr("title")
+    const force = req.queryParam("force") == "1" || oldObj.getStr("status") == "trash"
+    if force {
+      const _ = db.exec(sql`DELETE FROM comments WHERE post_id = ${pid}`) catch 0
+      const _ = db.exec(sql`DELETE FROM posts WHERE id = ${pid}`) catch 0
+      writeAuditLog(db, user.username, "hard_delete_post", `post#${pid}`, `彻底删除文章《${title}》及关联评论`)
+      return http.json(`{"ok":true,"deleted":true,"permanent":true,"id":${pid}}`, 200)
+    }
+    const now = time.nowIso()
+    const _ = db.exec(sql`UPDATE posts SET status = "trash", pinned = 0, updated_at = ${now} WHERE id = ${pid}`) catch 0
+    writeAuditLog(db, user.username, "trash_post", `post#${pid}`, `将文章《${title}》移入回收站`)
+    http.json(`{"ok":true,"deleted":true,"permanent":false,"id":${pid}}`, 200)
+  })
+
+  app.post("/api/admin/posts/batch", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const body = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+    const action = body.getStr("action").trim().toLower()
+    const idsStr = body.getStr("ids").trim()
+    if idsStr.len() == 0 {
+      return jsonErr("请至少选择一篇文章", 400)
+    }
+    const parts = idsStr.split(",")
+    const now = time.nowIso()
+    let affected = 0
+    for p in parts {
+      const pid = parseIntOr(p.trim(), -1)
+      if pid <= 0 {
+        continue
+      }
+      if action == "publish" || action == "restore" {
+        affected += db.exec(sql`UPDATE posts SET status = "published", updated_at = ${now} WHERE id = ${pid}`) catch 0
+      } else if action == "draft" {
+        affected += db.exec(sql`UPDATE posts SET status = "draft", updated_at = ${now} WHERE id = ${pid}`) catch 0
+      } else if action == "trash" {
+        affected += db.exec(sql`UPDATE posts SET status = "trash", pinned = 0, updated_at = ${now} WHERE id = ${pid}`) catch 0
+      } else if action == "delete" {
+        const _ = db.exec(sql`DELETE FROM comments WHERE post_id = ${pid}`) catch 0
+        affected += db.exec(sql`DELETE FROM posts WHERE id = ${pid}`) catch 0
+      }
+    }
+    writeAuditLog(db, user.username, "batch_posts", idsStr, `批量执行 ${action}，影响 ${affected} 篇`)
+    http.json(`{"ok":true,"action":${json.escape(action)},"affected":${affected}}`, 200)
+  })
+
+  // ==================== 4. 评论审核、官方回复与删除 ====================
+
+  app.get("/api/admin/comments", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const statusFilter = req.queryParam("status").trim().toLower()
+    const q = req.queryParam("q").trim().toLower()
+    let raw = "[]"
+    if statusFilter == "approved" || statusFilter == "pending" || statusFilter == "spam" {
+      raw = db.query(sql`SELECT * FROM comments WHERE status = ${statusFilter} ORDER BY id DESC`) catch "[]"
+    } else {
+      raw = db.query(sql`SELECT * FROM comments ORDER BY id DESC`) catch "[]"
+    }
+    const arr = json.parse(raw) catch json`[]`
+    let items: string[] = []
+    for i in 0..arr.len() {
+      const c = arr.at(i)
+      const author = c.getStr("author")
+      const content = c.getStr("content")
+      if q.len() > 0 {
+        const hay = `${author} ${content} ${c.getStr("email")}`.toLower()
+        if !hay.contains(q) {
+          continue
+        }
+      }
+      const pid = c.getInt("post_id")
+      const pRaw = db.queryOne(sql`SELECT title FROM posts WHERE id = ${pid}`) catch "{}"
+      const pTitle = (json.parse(pRaw) catch json`{}`).getStr("title")
+      items.push(`{"id":${c.getInt("id")},"post_id":${pid},"post_title":${json.escape(pTitle)},"parent_id":${c.getInt("parent_id")},"author":${json.escape(author)},"email":${json.escape(c.getStr("email"))},"content":${json.escape(content)},"status":${json.escape(c.getStr("status"))},"is_admin":${c.getInt("is_admin")},"likes":${c.getInt("likes")},"created_at":${json.escape(c.getStr("created_at"))}}`)
+    }
+    http.json(`{"ok":true,"items":[${items.join(",")}],"total":${items.len()}}`, 200)
+  })
+
+  app.patch("/api/admin/comments/:id", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const cid = parseIntOr(req.param("id"), -1)
+    const oldRaw = db.queryOne(sql`SELECT * FROM comments WHERE id = ${cid}`) catch ""
+    if oldRaw.len() == 0 {
+      return jsonErr("评论不存在", 404)
+    }
+    const oldObj = json.parse(oldRaw) catch json`{}`
+    const body = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+
+    if body.has("status") {
+      const st = normalizeCommentStatus(body.getStr("status"))
+      const _ = db.exec(sql`UPDATE comments SET status = ${st} WHERE id = ${cid}`) catch 0
+      writeAuditLog(db, user.username, "moderate_comment", `comment#${cid}`, `审核状态变更为 ${st}`)
+    }
+
+    let replyJson = "null"
+    if body.has("reply") && body.getStr("reply").trim().len() > 0 {
+      const replyContent = body.getStr("reply").trim().htmlEscape()
+      const rid = nextTableId(db, "comments")
+      const pid = oldObj.getInt("post_id")
+      const now = time.nowIso()
+      const _ = db.exec(sql`UPDATE comments SET status = "approved" WHERE id = ${cid}`) catch 0
+      const _ = db.exec(sql`INSERT INTO comments (id, post_id, parent_id, author, email, content, status, is_admin, likes, created_at) VALUES (${rid}, ${pid}, ${cid}, ${user.displayName}, "admin@zk.dev", ${replyContent}, "approved", 1, 0, ${now})`) catch 0
+      replyJson = db.queryOne(sql`SELECT * FROM comments WHERE id = ${rid}`) catch "null"
+      writeAuditLog(db, user.username, "reply_comment", `comment#${cid}`, `站长回复评论 #${cid}`)
+    }
+
+    const updated = db.queryOne(sql`SELECT * FROM comments WHERE id = ${cid}`) catch "{}"
+    http.json(`{"ok":true,"comment":${updated},"reply":${replyJson}}`, 200)
+  })
+
+  app.delete("/api/admin/comments/:id", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const cid = parseIntOr(req.param("id"), -1)
+    const deleted = db.exec(sql`DELETE FROM comments WHERE id = ${cid} OR parent_id = ${cid}`) catch 0
+    if deleted == 0 {
+      return jsonErr("未找到该评论", 404)
+    }
+    writeAuditLog(db, user.username, "delete_comment", `comment#${cid}`, `删除评论及关联回复共 ${deleted} 条`)
+    http.json(`{"ok":true,"deleted":${deleted}}`, 200)
+  })
+
+  // ==================== 5. 分类管理 CRUD ====================
+
+  app.get("/api/admin/categories", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const catsRaw = db.query(sql`SELECT * FROM categories ORDER BY id ASC`) catch "[]"
+    const cats = json.parse(catsRaw) catch json`[]`
+    let items: string[] = []
+    for i in 0..cats.len() {
+      const c = cats.at(i)
+      const cname = c.getStr("name")
+      const cnt = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM posts WHERE category = ${cname} AND status != "trash"`) catch "{\"count\":0}", "count")
+      items.push(`{"id":${c.getInt("id")},"name":${json.escape(cname)},"slug":${json.escape(c.getStr("slug"))},"description":${json.escape(c.getStr("description"))},"color":${json.escape(c.getStr("color"))},"postCount":${cnt},"created_at":${json.escape(c.getStr("created_at"))}}`)
+    }
+    http.json(`{"ok":true,"items":[${items.join(",")}]}`, 200)
+  })
+
+  app.post("/api/admin/categories", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const body = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+    const name = body.getStr("name").trim()
+    if name.len() == 0 {
+      return jsonErr("分类名称不能为空", 400)
+    }
+    const cid = nextTableId(db, "categories")
+    const slugIn = body.getStr("slug").trim()
+    const slug = if slugIn.len() > 0 { slugify(slugIn) } else { slugify(name) }
+    const desc = body.getStr("description").trim()
+    const colorIn = body.getStr("color").trim()
+    const color = if colorIn.len() > 0 { colorIn } else { "#6366f1" }
+    const now = time.nowIso()
+    const _ = db.exec(sql`INSERT INTO categories (id, name, slug, description, color, created_at) VALUES (${cid}, ${name}, ${slug}, ${desc}, ${color}, ${now})`) catch 0
+    writeAuditLog(db, user.username, "create_category", name, `新增分类 ${name}`)
+    const created = db.queryOne(sql`SELECT * FROM categories WHERE id = ${cid}`) catch "{}"
+    http.json(`{"ok":true,"category":${created}}`, 201)
+  })
+
+  app.put("/api/admin/categories/:id", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const cid = parseIntOr(req.param("id"), -1)
+    const oldRaw = db.queryOne(sql`SELECT * FROM categories WHERE id = ${cid}`) catch ""
+    if oldRaw.len() == 0 {
+      return jsonErr("分类不存在", 404)
+    }
+    const oldObj = json.parse(oldRaw) catch json`{}`
+    const oldName = oldObj.getStr("name")
+    const body = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+    const name = if body.has("name") && body.getStr("name").trim().len() > 0 { body.getStr("name").trim() } else { oldName }
+    const slug = if body.has("slug") && body.getStr("slug").trim().len() > 0 { slugify(body.getStr("slug")) } else { oldObj.getStr("slug") }
+    const desc = if body.has("description") { body.getStr("description").trim() } else { oldObj.getStr("description") }
+    const color = if body.has("color") && body.getStr("color").trim().len() > 0 { body.getStr("color").trim() } else { oldObj.getStr("color") }
+
+    const _ = db.exec(sql`UPDATE categories SET name = ${name}, slug = ${slug}, description = ${desc}, color = ${color} WHERE id = ${cid}`) catch 0
+    if name != oldName {
+      const _ = db.exec(sql`UPDATE posts SET category = ${name} WHERE category = ${oldName}`) catch 0
+    }
+    writeAuditLog(db, user.username, "update_category", `category#${cid}`, `修改分类 ${oldName} -> ${name}`)
+    const updated = db.queryOne(sql`SELECT * FROM categories WHERE id = ${cid}`) catch "{}"
+    http.json(`{"ok":true,"category":${updated}}`, 200)
+  })
+
+  app.delete("/api/admin/categories/:id", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const cid = parseIntOr(req.param("id"), -1)
+    const deleted = db.exec(sql`DELETE FROM categories WHERE id = ${cid}`) catch 0
+    if deleted == 0 {
+      return jsonErr("分类不存在", 404)
+    }
+    writeAuditLog(db, user.username, "delete_category", `category#${cid}`, `删除分类 #${cid}`)
+    http.json(`{"ok":true,"deleted":true}`, 200)
+  })
+
+  // ==================== 6. 站点配置、订阅者与审计日志 ====================
+
+  app.get("/api/admin/settings", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const body = `{"ok":true,"settings":{"site_title":${json.escape(getSetting(db, "site_title", ""))},"site_subtitle":${json.escape(getSetting(db, "site_subtitle", ""))},"announcement":${json.escape(getSetting(db, "announcement", ""))},"author_name":${json.escape(getSetting(db, "author_name", ""))},"author_bio":${json.escape(getSetting(db, "author_bio", ""))},"comment_auto_approve":${json.escape(getSetting(db, "comment_auto_approve", "1"))},"posts_per_page":${json.escape(getSetting(db, "posts_per_page", "6"))},"accent_color":${json.escape(getSetting(db, "accent_color", "#6366f1"))}}}`
+    http.json(body, 200)
+  })
+
+  app.put("/api/admin/settings", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const body = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+    const keys = ["site_title", "site_subtitle", "announcement", "author_name", "author_bio", "comment_auto_approve", "posts_per_page", "accent_color"]
+    for k in keys {
+      if body.has(k) {
+        const _ = setSetting(db, k, body.getStr(k)) catch ()
+      }
+    }
+    writeAuditLog(db, user.username, "update_settings", "site_settings", "更新站点全局配置")
+    jsonOkMsg("站点设置已保存")
+  })
+
+  app.get("/api/admin/subscribers", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const rows = db.query(sql`SELECT * FROM subscribers ORDER BY id DESC`) catch "[]"
+    http.json(`{"ok":true,"items":${rows}}`, 200)
+  })
+
+  app.delete("/api/admin/subscribers/:id", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const sid = parseIntOr(req.param("id"), -1)
+    const deleted = db.exec(sql`DELETE FROM subscribers WHERE id = ${sid}`) catch 0
+    if deleted == 0 {
+      return jsonErr("未找到订阅者", 404)
+    }
+    writeAuditLog(db, user.username, "delete_subscriber", `sub#${sid}`, `移除订阅者 #${sid}`)
+    http.json(`{"ok":true,"deleted":true}`, 200)
+  })
+
+  app.get("/api/admin/logs", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const rows = db.query(sql`SELECT * FROM audit_logs ORDER BY id DESC LIMIT 50`) catch "[]"
+    http.json(`{"ok":true,"items":${rows}}`, 200)
+  })
+
+  // ==================== 7. 一键全量备份导出与批量导入 ====================
+
+  app.get("/api/admin/export", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const posts = db.query(sql`SELECT * FROM posts ORDER BY id ASC`) catch "[]"
+    const categories = db.query(sql`SELECT * FROM categories ORDER BY id ASC`) catch "[]"
+    const comments = db.query(sql`SELECT * FROM comments ORDER BY id ASC`) catch "[]"
+    const subscribers = db.query(sql`SELECT * FROM subscribers ORDER BY id ASC`) catch "[]"
+    const settings = db.query(sql`SELECT * FROM settings`) catch "[]"
+    writeAuditLog(db, user.username, "export_backup", "full_json", "导出博客全量 JSON 备份")
+    const payload = `{"exportedAt":${json.escape(time.nowIso())},"generator":"zk_blog 0.4.0","settings":${settings},"categories":${categories},"posts":${posts},"comments":${comments},"subscribers":${subscribers}}`
+    http.json(payload, 200).withHeader("Content-Disposition", "attachment; filename=\"zk-blog-backup.json\"")
+  })
+
+  app.post("/api/admin/import", (req) => {
+    const user = authenticateReq(req)
+    if !user.valid {
+      return jsonErr("未授权访问", 401)
+    }
+    const body = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+    const postsArr = body.getVal("posts")
+    const count = postsArr.len()
+    if count == 0 {
+      return jsonErr("未在 JSON 的 `posts` 数组中找到待导入文章", 400)
+    }
+    let imported = 0
+    const now = time.nowIso()
+    for i in 0..count {
+      const p = postsArr.at(i)
+      const title = p.getStr("title").trim()
+      const content = p.getStr("content")
+      if title.len() == 0 || content.trim().len() == 0 {
+        continue
+      }
+      const pid = nextTableId(db, "posts")
+      const slug = `${slugify(title)}-${pid}`
+      const summary = if p.getStr("summary").trim().len() > 0 { p.getStr("summary").trim() } else { extractExcerpt(content, 140) }
+      const category = if p.getStr("category").trim().len() > 0 { p.getStr("category").trim() } else { "语言设计" }
+      const tags = p.getStr("tags").trim()
+      const cover = if p.getStr("cover_url").trim().len() > 0 { p.getStr("cover_url").trim() } else { "linear-gradient(135deg,#6366f1 0%,#0ea5e9 100%)" }
+      const status = normalizePostStatus(if p.has("status") { p.getStr("status") } else { "draft" })
+      const mins = estimateReadMinutes(content)
+      const ins = db.exec(sql`INSERT INTO posts (id, title, slug, summary, content, category, tags, cover_url, author, status, pinned, featured, views, likes, read_mins, created_at, updated_at) VALUES (${pid}, ${title}, ${slug}, ${summary}, ${content}, ${category}, ${tags}, ${cover}, ${user.displayName}, ${status}, 0, 0, 0, 0, ${mins}, ${now}, ${now})`) catch 0
+      if ins > 0 {
+        imported += 1
+      }
+    }
+    writeAuditLog(db, user.username, "import_posts", `${imported} posts`, `批量导入 ${imported} 篇文章`)
+    http.json(`{"ok":true,"imported":${imported}}`, 201)
+  })
+}

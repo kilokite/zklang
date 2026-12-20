@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZK Pulse · 管理后台 CMS</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --sidebar: #0f172a;
+      --card: #151e32;
+      --card-2: #1e293b;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #6366f1;
+      --accent-2: #0ea5e9;
+      --success: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh; line-height: 1.55;
+    }
+    button { font-family: inherit; cursor: pointer; }
+    a { color: var(--accent-2); text-decoration: none; }
+
+    /* Login overlay */
+    .login-wrap {
+      min-height: 100vh; display: grid; place-items: center; padding: 20px;
+      background: radial-gradient(circle at top left, rgba(99,102,241,0.25), transparent 50%),
+                  radial-gradient(circle at bottom right, rgba(14,165,233,0.18), transparent 50%), var(--bg);
+    }
+    .login-card {
+      width: min(420px, 100%); background: var(--card); border: 1px solid var(--border);
+      border-radius: 20px; padding: 34px 30px; box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    }
+    .login-card h1 { font-size: 24px; margin-bottom: 6px; }
+    .login-card p { font-size: 13px; color: var(--muted); margin-bottom: 22px; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 5px; }
+    .input, select.input, textarea.input {
+      width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text);
+      padding: 9px 12px; border-radius: 10px; font-size: 13.5px; outline: none;
+    }
+    .input:focus { border-color: var(--accent); }
+    .btn {
+      padding: 8px 14px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--card-2); color: var(--text); font-size: 13px; font-weight: 500;
+    }
+    .btn:hover { background: #293548; }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      border: none; color: #fff; font-weight: 600;
+    }
+    .btn-primary:hover { opacity: 0.92; }
+    .btn-success { background: rgba(16,185,129,0.2); border-color: rgba(16,185,129,0.45); color: #34d399; }
+    .btn-warn { background: rgba(245,158,11,0.2); border-color: rgba(245,158,11,0.45); color: #fbbf24; }
+    .btn-danger { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.45); color: #f87171; }
+    .btn-sm { padding: 4px 9px; font-size: 12px; border-radius: 7px; }
+
+    /* App Shell */
+    .shell { display: grid; grid-template-columns: 236px 1fr; min-height: 100vh; }
+    .sidebar {
+      background: var(--sidebar); border-right: 1px solid var(--border);
+      padding: 18px 14px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 10px; padding: 8px 10px 18px;
+      font-weight: 800; font-size: 17px; border-bottom: 1px solid var(--border); margin-bottom: 10px;
+    }
+    .brand-icon {
+      width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; font-size: 14px;
+    }
+    .menu-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px; border-radius: 10px; background: transparent; border: none;
+      color: var(--muted); font-size: 14px; font-weight: 500; text-align: left; width: 100%;
+    }
+    .menu-item:hover { background: var(--card); color: var(--text); }
+    .menu-item.active { background: rgba(99,102,241,0.2); color: #fff; font-weight: 600; }
+    .pill-cnt {
+      font-size: 11px; padding: 1px 7px; border-radius: 99px;
+      background: rgba(245,158,11,0.25); color: #fbbf24; font-weight: 700;
+    }
+
+    .main-area { display: flex; flex-direction: column; min-width: 0; }
+    .topbar {
+      padding: 14px 26px; border-bottom: 1px solid var(--border); background: var(--sidebar);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .content { padding: 24px 26px 48px; max-width: 1440px; width: 100%; }
+
+    /* Cards & Tables */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 22px; }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px;
+    }
+    .kpi .label { font-size: 12.5px; color: var(--muted); }
+    .kpi .val { font-size: 28px; font-weight: 800; margin: 4px 0; }
+    .kpi .sub { font-size: 12px; color: var(--muted); }
+
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 20px; margin-bottom: 20px;
+    }
+    .panel h2 { font-size: 16px; margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; }
+    .two-col { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    tr:hover td { background: rgba(255,255,255,0.02); }
+
+    .tag {
+      display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600;
+    }
+    .tag.published, .tag.approved { background: rgba(16,185,129,0.2); color: #34d399; }
+    .tag.draft, .tag.pending { background: rgba(245,158,11,0.2); color: #fbbf24; }
+    .tag.trash, .tag.spam { background: rgba(239,68,68,0.2); color: #f87171; }
+
+    /* Split Markdown Editor */
+    .editor-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .md-toolbar {
+      display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 10px;
+      background: var(--bg); border: 1px solid var(--border); border-bottom: none;
+      border-radius: 10px 10px 0 0;
+    }
+    .split-editor { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); border-radius: 0 0 10px 10px; overflow: hidden; }
+    .split-editor textarea {
+      min-height: 400px; border: none; border-right: 1px solid var(--border); border-radius: 0;
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 13.5px; line-height: 1.65; resize: vertical;
+    }
+    .md-preview {
+      padding: 16px 20px; background: var(--sidebar); min-height: 400px; max-height: 540px;
+      overflow-y: auto; font-size: 14.5px; line-height: 1.75;
+    }
+    .md-preview h1, .md-preview h2, .md-preview h3 { margin: 14px 0 8px; }
+    .md-preview pre { background: #070c17; padding: 12px; border-radius: 8px; overflow-x: auto; margin: 10px 0; }
+    .md-preview blockquote { border-left: 3px solid var(--accent); padding: 6px 12px; background: rgba(99,102,241,0.1); margin: 8px 0; }
+
+    /* Toast */
+    #toastBox { position: fixed; right: 20px; bottom: 20px; z-index: 300; display: flex; flex-direction: column; gap: 8px; }
+    .toast {
+      background: var(--card-2); border: 1px solid var(--accent); color: var(--text);
+      padding: 11px 15px; border-radius: 10px; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    }
+
+    @media (max-width: 960px) {
+      .shell { grid-template-columns: 1fr; }
+      .two-col, .split-editor { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <div id="toastBox"></div>
+
+  <script>
+    const app = {
+      token: localStorage.getItem('zk_admin_token') || '',
+      user: null,
+      tab: 'dashboard',
+      categories: [],
+      editingPost: null,
+      postFilter: { status: 'all', category: '', q: '' },
+      selectedIds: new Set(),
+      cmtFilter: { status: 'all', q: '' },
+      pendingCmts: 0,
+    };
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+    function toast(msg) {
+      const box = document.getElementById('toastBox');
+      const d = document.createElement('div');
+      d.className = 'toast'; d.textContent = msg;
+      box.appendChild(d);
+      setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 250); }, 3200);
+    }
+
+    async function api(path, opts = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+      if (app.token) headers['Authorization'] = 'Bearer ' + app.token;
+      const res = await fetch(path, { ...opts, headers });
+      const data = await res.json().catch(() => ({ ok: false, error: '非 JSON 响应' }));
+      if (res.status === 401 && path !== '/api/auth/login') {
+        logout();
+        throw new Error('会话已过期，请重新登录');
+      }
+      return { status: res.status, data };
+    }
+
+    function renderLogin() {
+      document.getElementById('root').innerHTML = `
+        <div class="login-wrap">
+          <form class="login-card" onsubmit="doLogin(event)">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+              <div class="brand-icon">ZK</div>
+              <div>
+                <h1>ZK Pulse 管理后台</h1>
+                <p style="margin:0;">zk v0.4.0 原生单文件博客内容管理系统</p>
+              </div>
+            </div>
+            <div class="field">
+              <label>管理员账号</label>
+              <input id="uName" class="input" required value="admin" placeholder="admin" />
+            </div>
+            <div class="field">
+              <label>登录密码</label>
+              <input id="uPwd" class="input" type="password" required value="admin123" placeholder="密码" />
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:16px;font-size:12px;">
+              <button type="button" class="btn btn-sm" onclick="fillDemo('admin','admin123')">填入站长账号</button>
+              <button type="button" class="btn btn-sm" onclick="fillDemo('editor','editor123')">填入编辑账号</button>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;padding:11px;">登录管理后台</button>
+            <div style="text-align:center;margin-top:14px;font-size:13px;"><a href="/">← 返回博客前台</a></div>
+          </form>
+        </div>
+      `;
+    }
+    function fillDemo(u, p) { document.getElementById('uName').value = u; document.getElementById('uPwd').value = p; }
+    async function doLogin(ev) {
+      ev.preventDefault();
+      const username = document.getElementById('uName').value.trim();
+      const password = document.getElementById('uPwd').value;
+      const { data } = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
+      if (!data.ok) { toast('⚠️ ' + (data.error || '登录失败')); return; }
+      app.token = data.token;
+      app.user = data.user;
+      localStorage.setItem('zk_admin_token', app.token);
+      toast(`✅ 欢迎回来，${data.user.displayName}`);
+      renderShell();
+      switchTab('dashboard');
+    }
+    function logout() {
+      app.token = ''; app.user = null;
+      localStorage.removeItem('zk_admin_token');
+      renderLogin();
+    }
+
+    function renderShell() {
+      const menus = [
+        ['dashboard', '📊 仪表盘概览'],
+        ['posts', '📝 文章管理'],
+        ['editor', '✍️ 写文章 / 编辑器'],
+        ['comments', '💬 评论审核'],
+        ['categories', '🗂 分类管理'],
+        ['subscribers', '📬 订阅者管理'],
+        ['settings', '⚙️ 站点设置与备份'],
+        ['logs', '🛡️ 操作审计日志'],
+      ];
+      document.getElementById('root').innerHTML = `
+        <div class="shell">
+          <aside class="sidebar">
+            <div class="brand"><div class="brand-icon">ZK</div><span>ZK Blog CMS</span></div>
+            ${menus.map(([id, label]) => `
+              <button class="menu-item ${app.tab===id?'active':''}" id="menu_${id}" onclick="switchTab('${id}')">
+                <span>${label}</span>
+                ${id==='comments' ? `<span id="pendingBadge" class="pill-cnt" style="display:none">0</span>` : ''}
+              </button>
+            `).join('')}
+            <div style="margin-top:auto;padding-top:16px;border-top:1px solid var(--border);display:grid;gap:8px;">
+              <a class="btn" style="text-align:center;" href="/" target="_blank">🌐 查看博客前台</a>
+              <button class="btn btn-danger" onclick="logout()">退出登录</button>
+            </div>
+          </aside>
+          <div class="main-area">
+            <header class="topbar">
+              <div style="font-weight:700;font-size:16px;" id="topTitle">仪表盘概览</div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <button class="btn btn-primary" onclick="openNewPostEditor()">+ 新建文章</button>
+                <span style="font-size:13px;color:var(--muted);">👤 ${esc(app.user?.displayName || '管理员')} (${esc(app.user?.role || '')})</span>
+              </div>
+            </header>
+            <div class="content" id="viewContent"></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function switchTab(tab) {
+      app.tab = tab;
+      document.querySelectorAll('.menu-item').forEach(el => el.classList.remove('active'));
+      const active = document.getElementById('menu_' + tab);
+      if (active) active.classList.add('active');
+      const titles = {
+        dashboard: '📊 仪表盘概览', posts: '📝 文章管理 (CRUD / 置顶 / 批量 / 回收站)',
+        editor: app.editingPost ? `✍️ 编辑文章 #${app.editingPost.id}` : '✍️ 撰写新文章',
+        comments: '💬 评论审核与官方回复', categories: '🗂 分类管理',
+        subscribers: '📬 邮件订阅者管理', settings: '⚙️ 站点设置、安全与全量备份',
+        logs: '🛡️ 安全与操作审计日志',
+      };
+      document.getElementById('topTitle').textContent = titles[tab] || tab;
+      if (tab === 'dashboard') loadDashboard();
+      else if (tab === 'posts') loadPosts();
+      else if (tab === 'editor') renderEditor();
+      else if (tab === 'comments') loadComments();
+      else if (tab === 'categories') loadCategories();
+      else if (tab === 'subscribers') loadSubscribers();
+      else if (tab === 'settings') loadSettings();
+      else if (tab === 'logs') loadLogs();
+    }
+
+    function updatePendingBadge(n) {
+      app.pendingCmts = n;
+      const b = document.getElementById('pendingBadge');
+      if (b) { b.textContent = n; b.style.display = n > 0 ? 'inline-block' : 'none'; }
+    }
+
+    // ==================== 1. Dashboard ====================
+    async function loadDashboard() {
+      const { data } = await api('/api/admin/stats');
+      if (!data.ok) return;
+      updatePendingBadge(data.comments.pending || 0);
+      const maxViews = Math.max(1, ...(data.categoryStats || []).map(c => c.views || 0));
+
+      document.getElementById('viewContent').innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi"><div class="label">文章总数</div><div class="val">${data.posts.total}</div><div class="sub">已发布 ${data.posts.published} · 草稿 ${data.posts.draft} · 回收站 ${data.posts.trash}</div></div>
+          <div class="kpi"><div class="label">全站总阅读</div><div class="val">${data.engagement.totalViews}</div><div class="sub">累计收获 ❤️ ${data.engagement.totalLikes} 点赞</div></div>
+          <div class="kpi"><div class="label">评论总数</div><div class="val">${data.comments.total}</div><div class="sub">待审核 <strong style="color:#fbbf24;">${data.comments.pending}</strong> · 已通过 ${data.comments.approved} · 垃圾 ${data.comments.spam}</div></div>
+          <div class="kpi"><div class="label">分类与订阅</div><div class="val">${data.categoriesCount} / ${data.subscribersCount}</div><div class="sub">${data.categoriesCount} 个分类 · ${data.subscribersCount} 位周刊订阅者</div></div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <h2>📈 分类阅读量分布 (原生 SVG 图表)</h2>
+            <svg width="100%" height="${Math.max(140, (data.categoryStats || []).length * 42)}" viewBox="0 0 500 ${Math.max(140, (data.categoryStats || []).length * 42)}">
+              ${(data.categoryStats || []).map((c, i) => {
+                const y = i * 40 + 12;
+                const w = Math.max(12, Math.round(((c.views || 0) / maxViews) * 300));
+                return `
+                  <text x="0" y="${y + 16}" fill="#e2e8f0" font-size="13">${esc(c.name)} (${c.posts}篇)</text>
+                  <rect x="130" y="${y + 3}" width="${w}" height="18" rx="6" fill="${esc(c.color || '#6366f1')}" opacity="0.9"></rect>
+                  <text x="${138 + w}" y="${y + 16}" fill="#94a3b8" font-size="12">${c.views} 阅读</text>
+                `;
+              }).join('')}
+            </svg>
+          </div>
+          <div class="panel">
+            <h2>🏆 热门文章 TOP 5</h2>
+            <table>
+              <thead><tr><th>标题</th><th>分类</th><th>阅读</th><th>点赞</th></tr></thead>
+              <tbody>
+                ${(data.topPosts || []).map(p => `
+                  <tr>
+                    <td><strong>${esc(p.title)}</strong></td>
+                    <td>${esc(p.category)}</td>
+                    <td>👁 ${p.views}</td>
+                    <td>❤️ ${p.likes}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <h2>💬 最新评论速览 <button class="btn btn-sm" onclick="switchTab('comments')">管理全部</button></h2>
+            ${(data.recentComments || []).map(c => `
+              <div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:10px;align-items:center;">
+                <div style="font-size:13px;">
+                  <strong>${c.author}</strong> <span class="tag ${esc(c.status)}">${esc(c.status)}</span>
+                  <div style="color:var(--muted);margin-top:2px;">${c.content}</div>
+                </div>
+                <div style="display:flex;gap:6px;white-space:nowrap;">
+                  ${c.status !== 'approved' ? `<button class="btn btn-sm btn-success" onclick="quickModComment(${c.id},'approved')">通过</button>` : ''}
+                  <button class="btn btn-sm btn-danger" onclick="quickDelComment(${c.id})">删</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="panel">
+            <h2>🛡️ 最近审计日志 <button class="btn btn-sm" onclick="switchTab('logs')">查看全部</button></h2>
+            ${(data.recentLogs || []).map(l => `
+              <div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:12.5px;display:flex;justify-content:space-between;gap:8px;">
+                <div><strong>${esc(l.actor)}</strong> · <code>${esc(l.action)}</code> · ${esc(l.detail)}</div>
+                <span style="color:var(--muted);white-space:nowrap;">${esc(l.created_at.slice(5))}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    async function quickModComment(id, status) {
+      await api(`/api/admin/comments/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      toast('评论状态已更新');
+      loadDashboard();
+    }
+    async function quickDelComment(id) {
+      await api(`/api/admin/comments/${id}`, { method: 'DELETE' });
+      toast('评论已删除');
+      loadDashboard();
+    }
+
+    // ==================== 2. Posts CRUD ====================
+    async function loadPosts() {
+      const catRes = await api('/api/admin/categories');
+      app.categories = catRes.data.items || [];
+      const f = app.postFilter;
+      const qs = new URLSearchParams({ status: f.status, pageSize: 50, ...(f.category ? { category: f.category } : {}), ...(f.q ? { q: f.q } : {}) });
+      const { data } = await api('/api/admin/posts?' + qs.toString());
+      const posts = data.items || [];
+      app.selectedIds.clear();
+
+      document.getElementById('viewContent').innerHTML = `
+        <div class="panel">
+          <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              ${[['all','全部'],['published','已发布'],['draft','草稿箱'],['trash','回收站']].map(([st, lbl]) => `
+                <button class="btn ${f.status===st?'btn-primary':''}" onclick="app.postFilter.status='${st}';loadPosts()">${lbl}</button>
+              `).join('')}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <select class="input" style="width:150px;" onchange="app.postFilter.category=this.value;loadPosts()">
+                <option value="">全部分类</option>
+                ${app.categories.map(c => `<option value="${esc(c.name)}" ${f.category===c.name?'selected':''}>${esc(c.name)}</option>`).join('')}
+              </select>
+              <input class="input" style="width:200px;" placeholder="搜索标题/标签..." value="${esc(f.q)}" onkeydown="if(event.key==='Enter'){app.postFilter.q=this.value.trim();loadPosts()}" />
+              <button class="btn btn-primary" onclick="openNewPostEditor()">+ 写文章</button>
+            </div>
+          </div>
+
+          <div id="batchBar" style="display:none;gap:8px;align-items:center;padding:10px 12px;background:rgba(99,102,241,0.15);border-radius:10px;margin-bottom:12px;font-size:13px;">
+            <span id="batchCnt">已选 0 篇</span>
+            <button class="btn btn-sm btn-success" onclick="runBatch('publish')">批量发布</button>
+            <button class="btn btn-sm btn-warn" onclick="runBatch('draft')">批量转草稿</button>
+            <button class="btn btn-sm btn-danger" onclick="runBatch('trash')">移入回收站</button>
+            <button class="btn btn-sm btn-danger" onclick="runBatch('delete')">彻底删除</button>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th style="width:32px;"><input type="checkbox" onchange="toggleSelectAll(this.checked)" /></th>
+                <th>ID</th><th>标题 & 标签</th><th>分类</th><th>状态</th><th>数据</th><th>更新时间</th><th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${posts.map(p => `
+                <tr>
+                  <td><input type="checkbox" class="postChk" value="${p.id}" onchange="toggleSelectPost(${p.id}, this.checked)" /></td>
+                  <td>#${p.id}</td>
+                  <td>
+                    <div style="font-weight:600;">${p.pinned ? '📌 ' : ''}${p.featured ? '✨ ' : ''}${esc(p.title)}</div>
+                    <div style="font-size:11.5px;color:var(--muted);">/${esc(p.slug)} · ${esc(p.tags)}</div>
+                  </td>
+                  <td>${esc(p.category)}</td>
+                  <td><span class="tag ${esc(p.status)}">${esc(p.status)}</span></td>
+                  <td style="font-size:12px;">👁 ${p.views} / ❤️ ${p.likes}</td>
+                  <td style="font-size:12px;color:var(--muted);">${esc(p.updated_at.slice(0, 16))}</td>
+                  <td style="white-space:nowrap;">
+                    <button class="btn btn-sm" onclick="editPostById(${p.id})">编辑</button>
+                    <button class="btn btn-sm" onclick="togglePin(${p.id}, ${p.pinned?0:1})">${p.pinned?'取消置顶':'置顶'}</button>
+                    ${p.status === 'trash'
+                      ? `<button class="btn btn-sm btn-success" onclick="patchStatus(${p.id},'published')">恢复</button>
+                         <button class="btn btn-sm btn-danger" onclick="deletePost(${p.id}, true)">永久删</button>`
+                      : `<button class="btn btn-sm btn-warn" onclick="patchStatus(${p.id},'${p.status==='published'?'draft':'published'}')">${p.status==='published'?'转草稿':'发布'}</button>
+                         <button class="btn btn-sm btn-danger" onclick="deletePost(${p.id}, false)">删除</button>`}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function toggleSelectPost(id, checked) {
+      if (checked) app.selectedIds.add(id); else app.selectedIds.delete(id);
+      const bar = document.getElementById('batchBar');
+      bar.style.display = app.selectedIds.size > 0 ? 'flex' : 'none';
+      document.getElementById('batchCnt').textContent = `已选 ${app.selectedIds.size} 篇`;
+    }
+    function toggleSelectAll(checked) {
+      document.querySelectorAll('.postChk').forEach(c => { c.checked = checked; toggleSelectPost(Number(c.value), checked); });
+    }
+    async function runBatch(action) {
+      const ids = Array.from(app.selectedIds).join(',');
+      if (!ids) return;
+      if (action === 'delete' && !confirm('确定彻底删除所选文章及其关联评论？此操作不可撤销！')) return;
+      const { data } = await api('/api/admin/posts/batch', { method: 'POST', body: JSON.stringify({ action, ids }) });
+      if (data.ok) { toast(`✅ 批量操作完成，共影响 ${data.affected} 篇文章`); loadPosts(); }
+    }
+    async function togglePin(id, pinned) {
+      await api(`/api/admin/posts/${id}/status`, { method: 'PATCH', body: JSON.stringify({ pinned }) });
+      toast(pinned ? '📌 已置顶' : '已取消置顶');
+      loadPosts();
+    }
+    async function patchStatus(id, status) {
+      await api(`/api/admin/posts/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      toast(`✅ 文章状态已切换为 ${status}`);
+      loadPosts();
+    }
+    async function deletePost(id, force) {
+      if (force && !confirm('彻底删除文章后无法恢复，是否继续？')) return;
+      const { data } = await api(`/api/admin/posts/${id}${force ? '?force=1' : ''}`, { method: 'DELETE' });
+      if (data.ok) { toast(data.permanent ? '🗑️ 文章已永久删除' : '♻️ 已移入回收站'); loadPosts(); }
+    }
+
+    // ==================== 3. Split-Screen Markdown Editor ====================
+    function openNewPostEditor() {
+      app.editingPost = null;
+      switchTab('editor');
+    }
+    async function editPostById(id) {
+      const { data } = await api(`/api/admin/posts/${id}`);
+      if (data.ok) { app.editingPost = data.post; switchTab('editor'); }
+    }
+    function previewMdLite(md) {
+      return esc(md || '')
+        .replace(/```[\w]*\n([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
+        .replace(/^### (.*)$/gm, '<h3>$1</h3>')
+        .replace(/^## (.*)$/gm, '<h2>$1</h2>')
+        .replace(/^# (.*)$/gm, '<h1>$1</h1>')
+        .replace(/^> (.*)$/gm, '<blockquote>$1</blockquote>')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\n/g, '<br/>');
+    }
+    async function renderEditor() {
+      if (app.categories.length === 0) {
+        const cr = await api('/api/admin/categories');
+        app.categories = cr.data.items || [];
+      }
+      const p = app.editingPost || {
+        title: '', slug: '', summary: '', content: '# 新文章标题\n\n在这里使用 **Markdown** 撰写内容...\n\n```zk\npure fn hello(name: string): string => `你好, ${name}`\n```\n',
+        category: app.categories[0]?.name || '语言设计', tags: 'zk,技术',
+        cover_url: 'linear-gradient(135deg,#6366f1 0%,#0ea5e9 100%)', status: 'published', pinned: 0, featured: 0,
+      };
+      document.getElementById('viewContent').innerHTML = `
+        <div class="panel">
+          <div class="editor-meta">
+            <div class="field"><label>文章标题 *</label><input id="edTitle" class="input" value="${esc(p.title)}" placeholder="输入吸引人的标题..." /></div>
+            <div class="field"><label>URL Slug（留空自动生成）</label><input id="edSlug" class="input" value="${esc(p.slug)}" placeholder="my-awesome-post" /></div>
+            <div class="field"><label>所属分类</label>
+              <select id="edCat" class="input">
+                ${app.categories.map(c => `<option value="${esc(c.name)}" ${p.category===c.name?'selected':''}>${esc(c.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label>标签（英文逗号分隔）</label><input id="edTags" class="input" value="${esc(p.tags)}" placeholder="zk,编译器,全栈" /></div>
+          </div>
+          <div class="editor-meta">
+            <div class="field"><label>摘要（留空自动从正文截取）</label><input id="edSummary" class="input" value="${esc(p.summary)}" placeholder="简短介绍文章核心内容..." /></div>
+            <div class="field"><label>封面渐变或图片 URL</label><input id="edCover" class="input" value="${esc(p.cover_url)}" /></div>
+            <div class="field" style="display:flex;align-items:flex-end;gap:16px;padding-bottom:6px;">
+              <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input type="checkbox" id="edPinned" ${p.pinned?'checked':''}/> 📌 置顶</label>
+              <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;"><input type="checkbox" id="edFeatured" ${p.featured?'checked':''}/> ✨ 精选</label>
+              <span id="edWordCnt" style="font-size:12px;color:var(--muted);margin-left:auto;"></span>
+            </div>
+          </div>
+
+          <div class="md-toolbar">
+            <button class="btn btn-sm" onclick="insMd('## ')">H2</button>
+            <button class="btn btn-sm" onclick="insMd('### ')">H3</button>
+            <button class="btn btn-sm" onclick="insMd('**加粗文本**')">B</button>
+            <button class="btn btn-sm" onclick="insMd('*斜体*')">I</button>
+            <button class="btn btn-sm" onclick="insMd('\`行内代码\`')">Code</button>
+            <button class="btn btn-sm" onclick="insMd('\\n\`\`\`zk\\nfn demo() {}\\n\`\`\`\\n')">代码块</button>
+            <button class="btn btn-sm" onclick="insMd('> 引用说明\\n')">引用</button>
+            <button class="btn btn-sm" onclick="insMd('- 列表项\\n')">列表</button>
+          </div>
+          <div class="split-editor">
+            <textarea id="edContent" class="input" oninput="syncPreview()">${esc(p.content)}</textarea>
+            <div id="edPreview" class="md-preview"></div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;flex-wrap:wrap;gap:10px;">
+            <button class="btn" onclick="switchTab('posts')">← 返回文章列表</button>
+            <div style="display:flex;gap:10px;">
+              <button class="btn btn-warn" onclick="savePost('draft')">保存为草稿</button>
+              <button class="btn btn-primary" onclick="savePost('published')">${app.editingPost ? '保存并更新发布' : '🚀 立即发布文章'}</button>
+            </div>
+          </div>
+        </div>
+      `;
+      syncPreview();
+    }
+    function insMd(snippet) {
+      const ta = document.getElementById('edContent');
+      const s = ta.selectionStart, e = ta.selectionEnd;
+      ta.value = ta.value.slice(0, s) + snippet + ta.value.slice(e);
+      ta.focus();
+      syncPreview();
+    }
+    function syncPreview() {
+      const val = document.getElementById('edContent').value;
+      document.getElementById('edPreview').innerHTML = previewMdLite(val);
+      const mins = Math.max(1, Math.floor(val.length / 450) + 1);
+      document.getElementById('edWordCnt').textContent = `${val.length} 字符 · 预计 ${mins} 分钟`;
+    }
+    async function savePost(status) {
+      const payload = {
+        title: document.getElementById('edTitle').value.trim(),
+        slug: document.getElementById('edSlug').value.trim(),
+        category: document.getElementById('edCat').value,
+        tags: document.getElementById('edTags').value.trim(),
+        summary: document.getElementById('edSummary').value.trim(),
+        cover_url: document.getElementById('edCover').value.trim(),
+        content: document.getElementById('edContent').value,
+        status,
+        pinned: document.getElementById('edPinned').checked,
+        featured: document.getElementById('edFeatured').checked,
+      };
+      const isEdit = Boolean(app.editingPost);
+      const url = isEdit ? `/api/admin/posts/${app.editingPost.id}` : '/api/admin/posts';
+      const method = isEdit ? 'PUT' : 'POST';
+      const { data } = await api(url, { method, body: JSON.stringify(payload) });
+      if (!data.ok) { toast('⚠️ ' + (data.error || '保存失败')); return; }
+      toast(isEdit ? '✅ 文章已更新！' : (status === 'published' ? '🚀 新文章已发布！' : '💾 草稿已保存'));
+      app.editingPost = null;
+      switchTab('posts');
+    }
+
+    // ==================== 4. Comments Moderation ====================
+    async function loadComments() {
+      const f = app.cmtFilter;
+      const qs = new URLSearchParams({ ...(f.status !== 'all' ? { status: f.status } : {}), ...(f.q ? { q: f.q } : {}) });
+      const { data } = await api('/api/admin/comments?' + qs.toString());
+      const items = data.items || [];
+      document.getElementById('viewContent').innerHTML = `
+        <div class="panel">
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
+            <div style="display:flex;gap:8px;">
+              ${[['all','全部'],['pending','待审核'],['approved','已通过'],['spam','垃圾评论']].map(([st, lbl]) => `
+                <button class="btn ${f.status===st?'btn-primary':''}" onclick="app.cmtFilter.status='${st}';loadComments()">${lbl}</button>
+              `).join('')}
+            </div>
+            <input class="input" style="width:220px;" placeholder="搜索昵称/内容..." value="${esc(f.q)}" onkeydown="if(event.key==='Enter'){app.cmtFilter.q=this.value.trim();loadComments()}" />
+          </div>
+          ${items.length === 0 ? '<div style="color:var(--muted);padding:24px;text-align:center;">暂无符合条件的评论</div>' : items.map(c => `
+            <div style="padding:14px;border:1px solid var(--border);border-radius:12px;margin-bottom:10px;background:var(--bg);">
+              <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+                <div style="font-size:13px;">
+                  <strong>${c.author}</strong> (${esc(c.email || '未填邮箱')})
+                  <span class="tag ${esc(c.status)}" style="margin-left:6px;">${esc(c.status)}</span>
+                  <span style="color:var(--muted);margin-left:8px;">文章：《${esc(c.post_title || ('#'+c.post_id))}》</span>
+                </div>
+                <span style="font-size:12px;color:var(--muted);">${esc(c.created_at)}</span>
+              </div>
+              <div style="font-size:14px;margin-bottom:10px;">${c.content}</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <button class="btn btn-sm btn-success" onclick="modCmt(${c.id},'approved')">✅ 通过</button>
+                <button class="btn btn-sm btn-warn" onclick="modCmt(${c.id},'spam')">🚫 垃圾</button>
+                <button class="btn btn-sm btn-danger" onclick="delCmt(${c.id})">🗑️ 删除</button>
+                <input id="rep_${c.id}" class="input" style="flex:1;min-width:180px;padding:5px 10px;" placeholder="以站长身份快捷回复..." />
+                <button class="btn btn-sm btn-primary" onclick="replyCmt(${c.id})">发送回复</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+    async function modCmt(id, status) {
+      await api(`/api/admin/comments/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      toast(`✅ 评论 #${id} 已标记为 ${status}`);
+      loadComments();
+    }
+    async function replyCmt(id) {
+      const reply = document.getElementById('rep_' + id).value.trim();
+      if (!reply) return;
+      const { data } = await api(`/api/admin/comments/${id}`, { method: 'PATCH', body: JSON.stringify({ status: 'approved', reply }) });
+      if (data.ok) { toast('💬 站长官方回复已发布！'); loadComments(); }
+    }
+    async function delCmt(id) {
+      await api(`/api/admin/comments/${id}`, { method: 'DELETE' });
+      toast('🗑️ 评论已删除');
+      loadComments();
+    }
+
+    // ==================== 5. Categories CRUD ====================
+    async function loadCategories() {
+      const { data } = await api('/api/admin/categories');
+      app.categories = data.items || [];
+      document.getElementById('viewContent').innerHTML = `
+        <div class="two-col">
+          <div class="panel">
+            <h2>🗂 现有分类 (${app.categories.length})</h2>
+            <table>
+              <thead><tr><th>色标</th><th>名称 / Slug</th><th>文章数</th><th>操作</th></tr></thead>
+              <tbody>
+                ${app.categories.map(c => `
+                  <tr>
+                    <td><span style="display:inline-block;width:16px;height:16px;border-radius:4px;background:${esc(c.color)};"></span></td>
+                    <td><strong>${esc(c.name)}</strong><div style="font-size:12px;color:var(--muted);">/${esc(c.slug)} · ${esc(c.description)}</div></td>
+                    <td>${c.postCount} 篇</td>
+                    <td><button class="btn btn-sm btn-danger" onclick="delCat(${c.id})">删除</button></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="panel">
+            <h2>➕ 新增分类</h2>
+            <div class="field"><label>分类名称 *</label><input id="catName" class="input" placeholder="如：分布式系统" /></div>
+            <div class="field"><label>URL Slug</label><input id="catSlug" class="input" placeholder="distributed-systems" /></div>
+            <div class="field"><label>简介描述</label><input id="catDesc" class="input" placeholder="一句话说明该专栏定位" /></div>
+            <div class="field"><label>主题色</label><input id="catColor" class="input" type="color" value="#6366f1" style="height:40px;padding:4px;" /></div>
+            <button class="btn btn-primary" onclick="createCat()">创建分类</button>
+          </div>
+        </div>
+      `;
+    }
+    async function createCat() {
+      const name = document.getElementById('catName').value.trim();
+      const slug = document.getElementById('catSlug').value.trim();
+      const description = document.getElementById('catDesc').value.trim();
+      const color = document.getElementById('catColor').value;
+      const { data } = await api('/api/admin/categories', { method: 'POST', body: JSON.stringify({ name, slug, description, color }) });
+      if (data.ok) { toast('✅ 分类已创建'); loadCategories(); } else toast('⚠️ ' + data.error);
+    }
+    async function delCat(id) {
+      await api(`/api/admin/categories/${id}`, { method: 'DELETE' });
+      toast('🗑️ 分类已删除');
+      loadCategories();
+    }
+
+    // ==================== 6. Subscribers ====================
+    async function loadSubscribers() {
+      const { data } = await api('/api/admin/subscribers');
+      const items = data.items || [];
+      document.getElementById('viewContent').innerHTML = `
+        <div class="panel">
+          <h2>📬 邮件订阅者列表 (${items.length})</h2>
+          <table>
+            <thead><tr><th>ID</th><th>邮箱地址</th><th>订阅时间</th><th>操作</th></tr></thead>
+            <tbody>
+              ${items.map(s => `
+                <tr><td>#${s.id}</td><td><strong>${esc(s.email)}</strong></td><td>${esc(s.created_at)}</td>
+                <td><button class="btn btn-sm btn-danger" onclick="delSub(${s.id})">移除</button></td></tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+    async function delSub(id) {
+      await api(`/api/admin/subscribers/${id}`, { method: 'DELETE' });
+      toast('已移除订阅者');
+      loadSubscribers();
+    }
+
+    // ==================== 7. Settings, Security & Backup ====================
+    async function loadSettings() {
+      const { data } = await api('/api/admin/settings');
+      const s = data.settings || {};
+      document.getElementById('viewContent').innerHTML = `
+        <div class="two-col">
+          <div class="panel">
+            <h2>⚙️ 站点全局设置</h2>
+            <div class="field"><label>站点标题</label><input id="stTitle" class="input" value="${esc(s.site_title)}" /></div>
+            <div class="field"><label>副标题</label><input id="stSub" class="input" value="${esc(s.site_subtitle)}" /></div>
+            <div class="field"><label>顶部公告横幅</label><input id="stAnn" class="input" value="${esc(s.announcement)}" /></div>
+            <div class="field"><label>博主名称</label><input id="stAuthor" class="input" value="${esc(s.author_name)}" /></div>
+            <div class="field"><label>博主简介</label><textarea id="stBio" class="input" rows="3">${esc(s.author_bio)}</textarea></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+              <div class="field"><label>评论策略</label>
+                <select id="stAuto" class="input">
+                  <option value="1" ${s.comment_auto_approve==='1'?'selected':''}>自动通过展示</option>
+                  <option value="0" ${s.comment_auto_approve==='0'?'selected':''}>先审后发</option>
+                </select>
+              </div>
+              <div class="field"><label>每页文章数</label><input id="stPerPage" class="input" type="number" value="${esc(s.posts_per_page || '6')}" /></div>
+              <div class="field"><label>主题强调色</label><input id="stAccent" class="input" type="color" value="${esc(s.accent_color || '#6366f1')}" style="height:38px;padding:3px;" /></div>
+            </div>
+            <button class="btn btn-primary" onclick="saveSettings()">💾 保存站点配置</button>
+          </div>
+
+          <div>
+            <div class="panel">
+              <h2>🔐 修改管理员密码</h2>
+              <div class="field"><label>当前密码</label><input id="oldPwd" class="input" type="password" /></div>
+              <div class="field"><label>新密码（至少 6 位）</label><input id="newPwd" class="input" type="password" /></div>
+              <button class="btn btn-warn" onclick="changePwd()">更新密码</button>
+            </div>
+
+            <div class="panel">
+              <h2>📦 全量数据备份与导入</h2>
+              <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">一键导出全部文章、分类、评论与设置 JSON，或批量导入文章。</p>
+              <button class="btn btn-success" onclick="exportBackup()">⬇️ 导出全量 JSON 备份</button>
+              <div class="field" style="margin-top:14px;">
+                <label>批量导入 JSON（格式: {"posts":[{"title":"...","content":"..."}]}）</label>
+                <textarea id="importJson" class="input" rows="4" placeholder='{"posts":[{"title":"导入示例","content":"正文...","category":"语言设计","status":"draft"}]}'></textarea>
+              </div>
+              <button class="btn btn-primary" onclick="importPosts()">⬆️ 执行批量导入</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    async function saveSettings() {
+      const payload = {
+        site_title: document.getElementById('stTitle').value.trim(),
+        site_subtitle: document.getElementById('stSub').value.trim(),
+        announcement: document.getElementById('stAnn').value.trim(),
+        author_name: document.getElementById('stAuthor').value.trim(),
+        author_bio: document.getElementById('stBio').value.trim(),
+        comment_auto_approve: document.getElementById('stAuto').value,
+        posts_per_page: document.getElementById('stPerPage').value,
+        accent_color: document.getElementById('stAccent').value,
+      };
+      const { data } = await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify(payload) });
+      if (data.ok) toast('✅ 站点设置已保存并立即生效！');
+    }
+    async function changePwd() {
+      const oldPassword = document.getElementById('oldPwd').value;
+      const newPassword = document.getElementById('newPwd').value;
+      const { data } = await api('/api/auth/password', { method: 'POST', body: JSON.stringify({ oldPassword, newPassword }) });
+      if (data.ok) { toast('✅ 密码修改成功'); document.getElementById('oldPwd').value=''; document.getElementById('newPwd').value=''; }
+      else toast('⚠️ ' + data.error);
+    }
+    async function exportBackup() {
+      const res = await fetch('/api/admin/export', { headers: { Authorization: 'Bearer ' + app.token } });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'zk-blog-backup.json'; a.click();
+      URL.revokeObjectURL(url);
+      toast('📦 备份文件已开始下载');
+    }
+    async function importPosts() {
+      const raw = document.getElementById('importJson').value.trim();
+      const { data } = await api('/api/admin/import', { method: 'POST', body: raw });
+      if (data.ok) { toast(`✅ 成功导入 ${data.imported} 篇文章！`); document.getElementById('importJson').value=''; }
+      else toast('⚠️ ' + (data.error || '导入失败'));
+    }
+
+    // ==================== 8. Audit Logs ====================
+    async function loadLogs() {
+      const { data } = await api('/api/admin/logs');
+      const items = data.items || [];
+      document.getElementById('viewContent').innerHTML = `
+        <div class="panel">
+          <h2>🛡️ 最近 50 条安全与操作审计日志</h2>
+          <table>
+            <thead><tr><th>ID</th><th>操作人</th><th>动作</th><th>目标</th><th>详情</th><th>时间</th></tr></thead>
+            <tbody>
+              ${items.map(l => `
+                <tr>
+                  <td>#${l.id}</td><td><strong>${esc(l.actor)}</strong></td>
+                  <td><code>${esc(l.action)}</code></td><td>${esc(l.target)}</td>
+                  <td>${esc(l.detail)}</td><td style="font-size:12px;color:var(--muted);">${esc(l.created_at)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    (async function boot() {
+      if (!app.token) { renderLogin(); return; }
+      try {
+        const { data } = await api('/api/auth/me');
+        if (data.ok) { app.user = data.user; renderShell(); switchTab('dashboard'); }
+        else renderLogin();
+      } catch { renderLogin(); }
+    })();
+  </script>
+</body>
+</html>

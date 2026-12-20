@@ -1,0 +1,72 @@
+import { crypto, json, time, http } from "std"
+
+const TOKEN_SECRET = "zk-blog-v04-hmac-sha256-super-secret-key-2026"
+const TOKEN_TTL_MS: i64 = 86400000
+
+export struct AuthUser {
+  id: i64,
+  username: string,
+  displayName: string,
+  role: string,
+  valid: bool,
+}
+
+@intent("使用固定盐值计算 SHA-256 密码摘要")
+export pure fn hashPassword(salt: string, password: string): string {
+  crypto.sha256(`${salt}:zk_blog_pwd:${password}`)
+}
+
+@intent("签发基于 HMAC-SHA256 的无状态会话令牌 (Base64Payload.Signature)")
+export fn signSessionToken(userId: i64, username: string, displayName: string, role: string): string {
+  const exp = time.nowMs() + TOKEN_TTL_MS
+  const payload = `{"uid":${userId},"u":${json.escape(username)},"n":${json.escape(displayName)},"r":${json.escape(role)},"exp":${exp}}`
+  const b64 = crypto.base64Encode(payload)
+  const sig = crypto.hmacSha256(TOKEN_SECRET, b64)
+  `${b64}.${sig}`
+}
+
+@intent("验证并解析会话令牌（校验 HMAC-SHA256 签名与过期时间）")
+export fn verifySessionToken(token: string): AuthUser {
+  const invalid = AuthUser { id: 0, username: "", displayName: "", role: "", valid: false }
+  const t = token.trim()
+  const dot = t.indexOf(".")
+  if dot <= 0 {
+    return invalid
+  }
+  const b64 = t[0..dot]
+  const sig = t[(dot + 1)..]
+  const expectedSig = crypto.hmacSha256(TOKEN_SECRET, b64)
+  if sig != expectedSig {
+    return invalid
+  }
+  const raw = crypto.base64Decode(b64)
+  const parsed = json.parse(raw) catch { return invalid }
+  const exp = parsed.getInt("exp")
+  if exp < time.nowMs() {
+    return invalid
+  }
+  AuthUser {
+    id: parsed.getInt("uid"),
+    username: parsed.getStr("u"),
+    displayName: parsed.getStr("n"),
+    role: parsed.getStr("r"),
+    valid: true,
+  }
+}
+
+@intent("从 HTTP Authorization Bearer 头或 Cookie 中提取并验证当前管理员身份")
+export fn authenticateReq(req: HttpReq): AuthUser {
+  const authHdr = req.header("authorization")
+  let token = ""
+  if authHdr.startsWith("Bearer ") {
+    token = authHdr[7..].trim()
+  } else if authHdr.startsWith("bearer ") {
+    token = authHdr[7..].trim()
+  } else {
+    token = req.cookie("zk_blog_token")
+  }
+  if token.len() == 0 {
+    return AuthUser { id: 0, username: "", displayName: "", role: "", valid: false }
+  }
+  verifySessionToken(token)
+}

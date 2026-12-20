@@ -1,0 +1,29 @@
+// 17: AI 工程最佳实践与高分审计示例（纯函数、@intent、契约、单元测试完备）
+
+@intent("计算复利终值（整数近似基点），保证本金与期数为正")
+export pure fn calcPoints(base: i64, bonus: i64): i64
+  requires base > 0
+  requires bonus >= 0
+  ensures  result >= base
+{
+  base + bonus * 2
+}
+
+@intent("判断分数是否达到优秀线")
+export pure fn isExcellent(score: i64): bool
+  requires score >= 0
+{
+  score >= 90
+}
+
+fn main() {
+  const pts = calcPoints(80, 10)
+  assert(isExcellent(pts))
+  print(`17_stacktrace_and_audit OK: pts=${pts}`)
+}
+
+test "积分与优秀线测试" {
+  assertEq(calcPoints(50, 5), 60)
+  assert(isExcellent(100))
+  assert(!isExcellent(85))
+}

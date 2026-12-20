@@ -1,0 +1,105 @@
+{
+  "name": "zk-lang",
+  "displayName": "zk Programming Language",
+  "description": "Syntax highlighting, snippets, language configuration, commands, and full multi-file LSP (diagnostics, go-to-definition, quick-fix, hover, completion, formatting, symbols) for the zk language.",
+  "version": "0.4.0",
+  "publisher": "zk-lang",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": ["Programming Languages", "Snippets", "Formatters", "Linters"],
+  "activationEvents": [
+    "onLanguage:zk"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "zk",
+        "aliases": ["zk", "ZK"],
+        "extensions": [".zk"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "zk",
+        "scopeName": "source.zk",
+        "path": "./syntaxes/zk.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "zk",
+        "path": "./snippets/zk.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "zk.runFile",
+        "title": "zk: 运行当前项目 / 文件",
+        "icon": "$(play)"
+      },
+      {
+        "command": "zk.testFile",
+        "title": "zk: 运行单元测试 (zk test)",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "zk.buildRelease",
+        "title": "zk: 编译 Release 单文件二进制 (zk build --release)"
+      },
+      {
+        "command": "zk.fixFile",
+        "title": "zk: 一键自动修复当前文件 (zk fix)"
+      },
+      {
+        "command": "zk.auditWorkspace",
+        "title": "zk: AI 工程健康度审计 (zk audit)"
+      },
+      {
+        "command": "zk.toggleCheckMode",
+        "title": "zk: 切换检查模式 (release / dev)"
+      },
+      {
+        "command": "zk.restartServer",
+        "title": "zk: 重启语言服务器 (zk lsp)"
+      },
+      {
+        "command": "zk.quickMenu",
+        "title": "zk: 打开快捷工具菜单"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "when": "resourceLangId == zk",
+          "command": "zk.runFile",
+          "group": "navigation@1"
+        },
+        {
+          "when": "resourceLangId == zk",
+          "command": "zk.testFile",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "zk Language",
+      "properties": {
+        "zk.executablePath": {
+          "type": "string",
+          "default": "",
+          "description": "zk 编译器可执行文件路径（留空则自动向上搜索工作区 target/release/zk.exe 或系统 PATH）"
+        },
+        "zk.checkMode": {
+          "type": "string",
+          "enum": ["release", "dev", "draft"],
+          "default": "release",
+          "description": "LSP 实时借用与错误检查模式：release（严格零拷贝）、dev（自动兜底提示）、draft（原型宽松模式）"
+        }
+      }
+    }
+  }
+}

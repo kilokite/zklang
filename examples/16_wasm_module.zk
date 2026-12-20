@@ -1,0 +1,38 @@
+// 16: 原生纯 Rust WebAssembly 目标模块 (`zk build --target wasm32 --emit-wat`)
+// 导出函数可直接在浏览器或 Node.js `WebAssembly.instantiate(...)` 中调用！
+
+comptime const MAGIC_OFFSET = 100
+
+@intent("递归计算斐波那契数列第 n 项")
+export pure fn fib(n: i64): i64 {
+  if n <= 1 {
+    return n
+  }
+  fib(n - 1) + fib(n - 2)
+}
+
+@intent("使用 for 区间循环求 1..=n 累加和并加上编译期常量偏移")
+export pure fn sumWithOffset(n: i64): i64 {
+  let s = MAGIC_OFFSET
+  for i in 1..=n {
+    s += i
+  }
+  s
+}
+
+@intent("使用 loop + break 计算阶乘")
+export pure fn fact(n: i64): i64 {
+  let acc = 1
+  let k = n
+  loop {
+    if k <= 1 {
+      break
+    }
+    acc *= k
+    k -= 1
+  }
+  acc
+}
+
+@intent("浮点二次多项式计算")
+export pure fn poly(x: f64): f64 => x * x * 2.0 + x * 3.0 + 1.0

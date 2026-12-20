@@ -1,0 +1,25 @@
+// 14: 真零胶水 C 头文件自动解析（无需手写 extern c fn！）+ 原生微基准测试 (@bench)
+import c "math_native.h"
+
+@bench
+fn benchCFastFib() {
+  const v = c_fast_fib(30)
+  assertEq(v, 832040)
+}
+
+@bench
+fn benchFusedPipeline() {
+  const xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  const s = xs.filter(_ % 2 == 0).map(_ * 3).sum()
+  assertEq(s, 90)
+}
+
+fn main() {
+  // 直接调用 math_native.h 中的 C 函数，编译器自动扫描头文件原型，零 extern 声明！
+  const f12 = c_fast_fib(12)
+  const s3 = c_add_triple(100, 200, 300)
+  assertEq(f12, 144)
+  assertEq(s3, 600)
+  print(`零胶水 C 自动导入成功: fib(12)=${f12}, sum3=${s3}`)
+  print("14_zero_glue_c_and_bench OK")
+}

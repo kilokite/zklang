@@ -1,0 +1,58 @@
+// 06: 真多线程且无数据竞争（||> 多核并行管道、spawn、await [...]、channel、mutex）
+
+pure fn heavyWork(x: i64): i64 {
+  let acc = 0
+  for i in 0..5000 {
+    acc += (x * 31 + i) % 97
+  }
+  acc
+}
+
+async fn main() {
+  // 1. 多核并行管道 `||>`（编译期校验无数据竞争，底层真 OS 多线程并行计算！）
+  const inputs = [1, 2, 3, 4, 5, 6, 7, 8]
+  const parResults = inputs ||> heavyWork
+  const seqResults = inputs.map(heavyWork)
+  assertEq(parResults.len, 8)
+  assertEq(parResults.sum(), seqResults.sum())
+  print(`多核并行管道校验一致: sum=${parResults.sum()}`)
+
+  // 2. 结构化并发 `spawn` + `await [t1, t2]`
+  const t1 = spawn { heavyWork(10) }
+  const t2 = spawn { heavyWork(20) }
+  const (r1, r2) = await [t1, t2]
+  assertEq(r1, heavyWork(10))
+  assertEq(r2, heavyWork(20))
+  print(`结构化并发: r1=${r1}, r2=${r2}`)
+
+  // 3. 线程安全 Channel 消息通信
+  const ch = channel()
+  const producer = spawn {
+    ch.send(100)
+    ch.send(200)
+    1
+  }
+  const a = ch.recv()
+  const b = ch.recv()
+  await producer
+  assertEq(a + b, 300)
+
+  // 4. 线程安全 Mutex 共享状态
+  const counter = mutex(0)
+  const w1 = spawn {
+    for i in 0..100 {
+      counter.update(v => v + 1)
+    }
+    1
+  }
+  const w2 = spawn {
+    for i in 0..100 {
+      counter.update(v => v + 1)
+    }
+    1
+  }
+  await [w1, w2]
+  assertEq(counter.get(), 200)
+  print(`Channel+Mutex 多线程校验完成: counter=${counter.get()}`)
+  print("06_multicore_async OK")
+}

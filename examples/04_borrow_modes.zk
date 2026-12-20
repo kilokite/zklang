@@ -1,0 +1,16 @@
+// 04: 简化版 Borrow Checker 与双模式内存策略（dev 模式自动插入 clone 兜底，release 模式严格零开销）
+
+fn consumeList(move items: i64[]): i64 {
+  items.sum()
+}
+
+fn main() {
+  const nums = [10, 20, 30]
+  // 在 `--dev` 模式下，nums 后续还被使用，编译器自动插入 `.clone()` 兜底并给出中文优化提示！
+  // 在 `--release` 模式下，此处会严格报错 [E0401]，运行 `zk fix` 可一键自动补齐 `.clone()`！
+  const total = consumeList(nums)
+  print(`总和=${total}, 原数组长度=${nums.len}`)
+  assertEq(total, 60)
+  assertEq(nums.len, 3)
+  print("04_borrow_modes OK")
+}

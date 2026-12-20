@@ -1,0 +1,363 @@
+import { http, sqlite, json, time } from "std"
+import {
+  normalizePage,
+  normalizePageSize,
+  parseIntOr,
+  isValidEmail,
+  markdownToBasicHtml,
+  jsonErr,
+  extractAggInt,
+} from "./models"
+import { nextTableId, getSetting, writeAuditLog } from "./db"
+
+@intent("按关键字、分类、标签与置顶/排序条件筛选并分页文章列表")
+export fn queryFilteredPostsJson(
+  db: SqliteDb,
+  statusFilter: string,
+  category: string,
+  tag: string,
+  q: string,
+  featuredOnly: bool,
+  sortMode: string,
+  pageRaw: i64,
+  pageSizeRaw: i64,
+): string {
+  const page = normalizePage(pageRaw)
+  const pageSize = normalizePageSize(pageSizeRaw)
+
+  let raw = "[]"
+  if statusFilter == "all" {
+    if sortMode == "popular" {
+      raw = db.query(sql`SELECT * FROM posts ORDER BY pinned DESC, views DESC, id DESC`) catch "[]"
+    } else if sortMode == "likes" {
+      raw = db.query(sql`SELECT * FROM posts ORDER BY pinned DESC, likes DESC, id DESC`) catch "[]"
+    } else {
+      raw = db.query(sql`SELECT * FROM posts ORDER BY pinned DESC, id DESC`) catch "[]"
+    }
+  } else {
+    if sortMode == "popular" {
+      raw = db.query(sql`SELECT * FROM posts WHERE status = ${statusFilter} ORDER BY pinned DESC, views DESC, id DESC`) catch "[]"
+    } else if sortMode == "likes" {
+      raw = db.query(sql`SELECT * FROM posts WHERE status = ${statusFilter} ORDER BY pinned DESC, likes DESC, id DESC`) catch "[]"
+    } else {
+      raw = db.query(sql`SELECT * FROM posts WHERE status = ${statusFilter} ORDER BY pinned DESC, id DESC`) catch "[]"
+    }
+  }
+
+  const arr = json.parse(raw) catch json`[]`
+  const n = arr.len()
+  const catFilter = category.trim().toLower()
+  const tagFilter = tag.trim().toLower()
+  const qFilter = q.trim().toLower()
+
+  let matched: string[] = []
+  for i in 0..n {
+    const item = arr.at(i)
+    let ok = true
+    if catFilter.len() > 0 {
+      if item.getStr("category").toLower() != catFilter {
+        ok = false
+      }
+    }
+    if ok && featuredOnly {
+      if item.getInt("featured") != 1 {
+        ok = false
+      }
+    }
+    if ok && tagFilter.len() > 0 {
+      const tagsStr = item.getStr("tags").toLower()
+      const tagList = tagsStr.split(",")
+      let hasTag = false
+      for tg in tagList {
+        if tg.trim() == tagFilter {
+          hasTag = true
+        }
+      }
+      if !hasTag {
+        ok = false
+      }
+    }
+    if ok && qFilter.len() > 0 {
+      const hay = `${item.getStr("title")} ${item.getStr("summary")} ${item.getStr("content")} ${item.getStr("tags")} ${item.getStr("category")}`.toLower()
+      if !hay.contains(qFilter) {
+        ok = false
+      }
+    }
+    if ok {
+      matched.push(item.stringify())
+    }
+  }
+
+  const total = matched.len()
+  const totalPages = if total == 0 { 1 } else { (total + pageSize - 1) / pageSize }
+  const offset = (page - 1) * pageSize
+  let pageItems: string[] = []
+  for i in offset..(offset + pageSize) {
+    if i < total {
+      pageItems.push(matched[i])
+    }
+  }
+  const itemsJson = `[${pageItems.join(",")}]`
+  `{"ok":true,"items":${itemsJson},"total":${total},"page":${page},"pageSize":${pageSize},"totalPages":${totalPages}}`
+}
+
+@intent("注册全部博客前台公开 API、RSS/Sitemap 订阅与实时评论点赞路由")
+export fn registerPublicRoutes(app: HttpServer, db: SqliteDb, startMs: i64) {
+  // 1. 健康检查
+  app.get("/api/health", (req) => {
+    const uptime = time.nowMs() - startMs
+    const body = `{"ok":true,"service":"zk_blog","version":"0.4.0","uptimeMs":${uptime},"time":${json.escape(time.nowIso())}}`
+    http.json(body, 200)
+  })
+
+  // 2. 站点信息与前台统计概览
+  app.get("/api/site", (req) => {
+    const title = getSetting(db, "site_title", "ZK Pulse · 极客技术博客")
+    const subtitle = getSetting(db, "site_subtitle", "由 zk 语言原生单文件编译驱动")
+    const announcement = getSetting(db, "announcement", "")
+    const authorName = getSetting(db, "author_name", "林墨")
+    const authorBio = getSetting(db, "author_bio", "")
+    const autoApprove = getSetting(db, "comment_auto_approve", "1")
+    const postsPerPage = parseIntOr(getSetting(db, "posts_per_page", "6"), 6)
+    const accentColor = getSetting(db, "accent_color", "#6366f1")
+
+    const pubCnt = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM posts WHERE status = "published"`) catch "{\"count\":0}", "count")
+    const totalViews = extractAggInt(db.queryOne(sql`SELECT SUM(views) FROM posts WHERE status = "published"`) catch "{\"sum\":0}", "sum")
+    const totalLikes = extractAggInt(db.queryOne(sql`SELECT SUM(likes) FROM posts WHERE status = "published"`) catch "{\"sum\":0}", "sum")
+    const cmtCnt = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM comments WHERE status = "approved"`) catch "{\"count\":0}", "count")
+    const catCnt = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM categories`) catch "{\"count\":0}", "count")
+    const subCnt = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM subscribers`) catch "{\"count\":0}", "count")
+
+    const body = `{"ok":true,"site":{"title":${json.escape(title)},"subtitle":${json.escape(subtitle)},"announcement":${json.escape(announcement)},"authorName":${json.escape(authorName)},"authorBio":${json.escape(authorBio)},"commentAutoApprove":${autoApprove == "1"},"postsPerPage":${postsPerPage},"accentColor":${json.escape(accentColor)}},"stats":{"publishedPosts":${pubCnt},"totalViews":${totalViews},"totalLikes":${totalLikes},"approvedComments":${cmtCnt},"categories":${catCnt},"subscribers":${subCnt}}}`
+    http.json(body, 200)
+  })
+
+  // 3. 前台公开文章列表（支持全文搜索 q / 分类 / 标签 / 精选 / 排序 / 分页）
+  app.get("/api/posts", (req) => {
+    const q = req.queryParam("q")
+    const category = req.queryParam("category")
+    const tag = req.queryParam("tag")
+    const featured = req.queryParam("featured") == "1"
+    const sortMode = req.queryParam("sort")
+    const page = parseIntOr(req.queryParam("page"), 1)
+    const defSize = parseIntOr(getSetting(db, "posts_per_page", "6"), 6)
+    const pageSize = parseIntOr(req.queryParam("pageSize"), defSize)
+    const res = queryFilteredPostsJson(db, "published", category, tag, q, featured, sortMode, page, pageSize)
+    http.json(res, 200)
+  })
+
+  // 4. 文章详情（支持按数字 ID 或 slug 查询，自动浏览量 +1，附带评论与相关推荐）
+  app.get("/api/posts/:id", (req) => {
+    const key = req.param("id").trim()
+    const maybeId = parseIntOr(key, -1)
+    let postRaw = ""
+    if maybeId > 0 {
+      postRaw = db.queryOne(sql`SELECT * FROM posts WHERE id = ${maybeId} AND status = "published"`) catch ""
+    } else {
+      postRaw = db.queryOne(sql`SELECT * FROM posts WHERE slug = ${key} AND status = "published"`) catch ""
+    }
+    if postRaw.len() == 0 {
+      return jsonErr("文章不存在或尚未发布", 404)
+    }
+    const postObj = json.parse(postRaw) catch json`{}`
+    const pid = postObj.getInt("id")
+    const cat = postObj.getStr("category")
+
+    // 浏览量 +1 并重新读取最新数据
+    const _ = db.exec(sql`UPDATE posts SET views = views + 1 WHERE id = ${pid}`) catch 0
+    const updatedPost = db.queryOne(sql`SELECT * FROM posts WHERE id = ${pid}`) catch postRaw
+
+    const commentsJson = db.query(sql`SELECT * FROM comments WHERE post_id = ${pid} AND status = "approved" ORDER BY id ASC`) catch "[]"
+    const relRaw = db.query(sql`SELECT id, title, slug, category, views, likes, created_at FROM posts WHERE category = ${cat} AND status = "published" AND id != ${pid} ORDER BY views DESC LIMIT 3`) catch "[]"
+
+    const body = `{"ok":true,"post":${updatedPost},"comments":${commentsJson},"related":${relRaw}}`
+    http.json(body, 200)
+  })
+
+  // 5. 文章点赞 + WebSocket 实时广播
+  app.post("/api/posts/:id/like", (req) => {
+    const pid = parseIntOr(req.param("id"), -1)
+    if pid <= 0 {
+      return jsonErr("无效的文章 ID", 400)
+    }
+    const updated = db.exec(sql`UPDATE posts SET likes = likes + 1 WHERE id = ${pid} AND status = "published"`) catch 0
+    if updated == 0 {
+      return jsonErr("未找到目标文章", 404)
+    }
+    const pRaw = db.queryOne(sql`SELECT id, title, likes FROM posts WHERE id = ${pid}`) catch "{}"
+    const pObj = json.parse(pRaw) catch json`{}`
+    const likes = pObj.getInt("likes")
+    const title = pObj.getStr("title")
+    const evt = `{"type":"post_liked","postId":${pid},"title":${json.escape(title)},"likes":${likes}}`
+    const _ = app.wsBroadcast("/ws/live", evt)
+    http.json(`{"ok":true,"id":${pid},"likes":${likes}}`, 200)
+  })
+
+  // 6. 获取指定文章的已审核评论列表
+  app.get("/api/posts/:id/comments", (req) => {
+    const pid = parseIntOr(req.param("id"), -1)
+    if pid <= 0 {
+      return jsonErr("无效的文章 ID", 400)
+    }
+    const rows = db.query(sql`SELECT * FROM comments WHERE post_id = ${pid} AND status = "approved" ORDER BY id ASC`) catch "[]"
+    http.json(`{"ok":true,"items":${rows}}`, 200)
+  })
+
+  // 7. 发表新评论或嵌套回复（支持审核开关 + XSS 防护 + WebSocket 实时推送）
+  app.post("/api/posts/:id/comments", (req) => {
+    const pid = parseIntOr(req.param("id"), -1)
+    if pid <= 0 {
+      return jsonErr("无效的文章 ID", 400)
+    }
+    const postCheck = db.queryOne(sql`SELECT id, title FROM posts WHERE id = ${pid} AND status = "published"`) catch ""
+    if postCheck.len() == 0 {
+      return jsonErr("无法评论不存在或未发布的文章", 404)
+    }
+    const bodyObj = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+    const author = bodyObj.getStr("author").trim()
+    const email = bodyObj.getStr("email").trim()
+    const content = bodyObj.getStr("content").trim()
+    const parentId = bodyObj.getInt("parent_id")
+
+    if author.len() < 1 || author.len() > 40 {
+      return jsonErr("昵称长度需在 1~40 字符之间", 400)
+    }
+    if content.len() < 2 || content.len() > 1000 {
+      return jsonErr("评论内容长度需在 2~1000 字符之间", 400)
+    }
+    if email.len() > 0 && !isValidEmail(email) {
+      return jsonErr("邮箱格式不正确", 400)
+    }
+
+    const autoApprove = getSetting(db, "comment_auto_approve", "1")
+    const status = if autoApprove == "1" { "approved" } else { "pending" }
+    const cid = nextTableId(db, "comments")
+    const now = time.nowIso()
+    const safeAuthor = author.htmlEscape()
+    const safeContent = content.htmlEscape()
+
+    const inserted = db.exec(sql`INSERT INTO comments (id, post_id, parent_id, author, email, content, status, is_admin, likes, created_at) VALUES (${cid}, ${pid}, ${parentId}, ${safeAuthor}, ${email}, ${safeContent}, ${status}, 0, 0, ${now})`) catch 0
+    if inserted == 0 {
+      return jsonErr("写入评论失败", 500)
+    }
+    const created = db.queryOne(sql`SELECT * FROM comments WHERE id = ${cid}`) catch "{}"
+    const postTitle = (json.parse(postCheck) catch json`{}`).getStr("title")
+    const wsEvt = `{"type":"new_comment","postId":${pid},"postTitle":${json.escape(postTitle)},"author":${json.escape(safeAuthor)},"status":${json.escape(status)}}`
+    const _ = app.wsBroadcast("/ws/live", wsEvt)
+    http.json(`{"ok":true,"comment":${created},"moderated":${status == "pending"}}`, 201)
+  })
+
+  // 8. 评论点赞
+  app.post("/api/comments/:id/like", (req) => {
+    const cid = parseIntOr(req.param("id"), -1)
+    if cid <= 0 {
+      return jsonErr("无效的评论 ID", 400)
+    }
+    const upd = db.exec(sql`UPDATE comments SET likes = likes + 1 WHERE id = ${cid}`) catch 0
+    if upd == 0 {
+      return jsonErr("未找到目标评论", 404)
+    }
+    const cRaw = db.queryOne(sql`SELECT id, likes FROM comments WHERE id = ${cid}`) catch "{}"
+    const likes = (json.parse(cRaw) catch json`{}`).getInt("likes")
+    http.json(`{"ok":true,"id":${cid},"likes":${likes}}`, 200)
+  })
+
+  // 9. 分类列表（含每个分类下的已发布文章数）
+  app.get("/api/categories", (req) => {
+    const catsRaw = db.query(sql`SELECT * FROM categories ORDER BY id ASC`) catch "[]"
+    const cats = json.parse(catsRaw) catch json`[]`
+    let items: string[] = []
+    for i in 0..cats.len() {
+      const c = cats.at(i)
+      const cname = c.getStr("name")
+      const cnt = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM posts WHERE category = ${cname} AND status = "published"`) catch "{\"count\":0}", "count")
+      items.push(`{"id":${c.getInt("id")},"name":${json.escape(cname)},"slug":${json.escape(c.getStr("slug"))},"description":${json.escape(c.getStr("description"))},"color":${json.escape(c.getStr("color"))},"postCount":${cnt}}`)
+    }
+    http.json(`{"ok":true,"items":[${items.join(",")}]}`, 200)
+  })
+
+  // 10. 标签云聚合统计
+  app.get("/api/tags", (req) => {
+    const rowsRaw = db.query(sql`SELECT tags FROM posts WHERE status = "published"`) catch "[]"
+    const rows = json.parse(rowsRaw) catch json`[]`
+    let counts: Map<string, i64> = #{}
+    for i in 0..rows.len() {
+      const tstr = rows.at(i).getStr("tags")
+      const parts = tstr.split(",")
+      for p in parts {
+        const tg = p.trim()
+        if tg.len() > 0 {
+          const prev = counts.get(tg).unwrapOr(0)
+          counts.set(tg, prev + 1)
+        }
+      }
+    }
+    const keys = counts.keys().sort()
+    let out: string[] = []
+    for k in keys {
+      const c = counts.get(k).unwrapOr(0)
+      out.push(`{"name":${json.escape(k)},"count":${c}}`)
+    }
+    http.json(`{"ok":true,"items":[${out.join(",")}]}`, 200)
+  })
+
+  // 11. 时间线归档
+  app.get("/api/archive", (req) => {
+    const rows = db.query(sql`SELECT id, title, slug, category, tags, views, likes, created_at FROM posts WHERE status = "published" ORDER BY created_at DESC, id DESC`) catch "[]"
+    http.json(`{"ok":true,"items":${rows}}`, 200)
+  })
+
+  // 12. 邮件订阅
+  app.post("/api/subscribe", (req) => {
+    const obj = json.parse(req.body) catch { return jsonErr("请求体不是合法 JSON", 400) }
+    const email = obj.getStr("email").trim().toLower()
+    if !isValidEmail(email) {
+      return jsonErr("请输入有效的邮箱地址", 400)
+    }
+    const exists = extractAggInt(db.queryOne(sql`SELECT COUNT(*) FROM subscribers WHERE email = ${email}`) catch "{\"count\":0}", "count")
+    if exists > 0 {
+      return http.json(`{"ok":true,"message":"该邮箱已在订阅列表中","alreadySubscribed":true}`, 200)
+    }
+    const sid = nextTableId(db, "subscribers")
+    const now = time.nowIso()
+    const _ = db.exec(sql`INSERT INTO subscribers (id, email, created_at) VALUES (${sid}, ${email}, ${now})`) catch 0
+    writeAuditLog(db, "visitor", "subscribe", email, "前台读者订阅周刊")
+    http.json(`{"ok":true,"id":${sid},"email":${json.escape(email)},"message":"订阅成功！"}`, 201)
+  })
+
+  // 13. 标准 RSS 2.0 XML 订阅源
+  app.get("/rss.xml", (req) => {
+    const siteTitle = getSetting(db, "site_title", "ZK Pulse").htmlEscape()
+    const siteSub = getSetting(db, "site_subtitle", "zk Blog").htmlEscape()
+    const rowsRaw = db.query(sql`SELECT id, title, slug, summary, content, category, author, created_at FROM posts WHERE status = "published" ORDER BY id DESC LIMIT 20`) catch "[]"
+    const rows = json.parse(rowsRaw) catch json`[]`
+    let itemsXml = ""
+    for i in 0..rows.len() {
+      const p = rows.at(i)
+      const pt = p.getStr("title").htmlEscape()
+      const ps = p.getStr("slug").htmlEscape()
+      const psum = p.getStr("summary").htmlEscape()
+      const pcat = p.getStr("category").htmlEscape()
+      const pd = p.getStr("created_at").htmlEscape()
+      const htmlSnippet = markdownToBasicHtml(p.getStr("summary"))
+      itemsXml = `${itemsXml}  <item>\n    <title>${pt}</title>\n    <link>http://127.0.0.1/#post/${p.getInt("id")}</link>\n    <guid>${ps}</guid>\n    <category>${pcat}</category>\n    <pubDate>${pd}</pubDate>\n    <description>${psum}</description>\n    <content:encoded><![CDATA[${htmlSnippet}]]></content:encoded>\n  </item>\n`
+    }
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">\n<channel>\n  <title>${siteTitle}</title>\n  <link>http://127.0.0.1/</link>\n  <description>${siteSub}</description>\n  <generator>zk v0.4.0 Native Blog Engine</generator>\n${itemsXml}</channel>\n</rss>\n`
+    http.response(xml, 200, "application/xml; charset=utf-8")
+  })
+
+  // 14. SEO Sitemap XML
+  app.get("/sitemap.xml", (req) => {
+    const rowsRaw = db.query(sql`SELECT id, slug, updated_at FROM posts WHERE status = "published" ORDER BY id DESC`) catch "[]"
+    const rows = json.parse(rowsRaw) catch json`[]`
+    let urls = "  <url><loc>http://127.0.0.1/</loc><priority>1.0</priority></url>\n"
+    for i in 0..rows.len() {
+      const p = rows.at(i)
+      const slug = p.getStr("slug").htmlEscape()
+      const upd = p.getStr("updated_at").htmlEscape()
+      urls = `${urls}  <url><loc>http://127.0.0.1/#post/${p.getInt("id")}/${slug}</loc><lastmod>${upd}</lastmod><priority>0.8</priority></url>\n`
+    }
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}</urlset>\n`
+    http.response(xml, 200, "application/xml; charset=utf-8")
+  })
+}

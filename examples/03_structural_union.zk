@@ -1,0 +1,80 @@
+// 03: 结构化类型单态化、交叉类型 A & B、联合类型 A | B、is 自动收窄、ADT 枚举与穷尽 match
+
+type Named = { name: string }
+type Aged = { age: i64 }
+type Member = Named & Aged & { tag: "vip" | "normal" }
+type ApiError = { error: string, code: i64 }
+type ApiResp = Member | ApiError | string
+
+enum Role {
+  Admin,
+  Editor(level: i64),
+  Guest,
+}
+
+// 结构化多态函数：接受任何带 `name: string` 的结构体，编译期自动按具体形状单态化（零虚表开销）
+pure fn showName(x: { name: string }): string => `对象名=${x.name}`
+
+fn describeResp(r: ApiResp): string {
+  if (r is string) {
+    return `文本:${r}`
+  }
+  if (r is ApiError) {
+    return `错误(${r.code}):${r.error}`
+  }
+  // 此处 r 自动收窄为 Member！
+  const badge = match r.tag {
+    "vip" => "VIP",
+    "normal" => "普通",
+  }
+  `${badge}-${showName(r)}-age=${r.age}`
+}
+
+fn describeRole(role: Role): string {
+  match role {
+    Role.Admin => "超级管理员",
+    Role.Editor(lv) if lv >= 5 => `高级编辑(Lv.${lv})`,
+    Role.Editor(lv) => `普通编辑(Lv.${lv})`,
+    Role.Guest => "访客",
+  }
+}
+
+fn classifyHttp(code: i64): string {
+  match code {
+    200 | 201 | 204 => "成功",
+    300..=399 => "重定向",
+    400..=499 => "客户端错误",
+    500..=599 => "服务端错误",
+    _ => "未知",
+  }
+}
+
+fn main() {
+  // 用两种不同形状的结构体调用同一个结构化多态函数 showName
+  const m = Member { name: "小林", age: 26, tag: "vip" }
+  const extra = { name: "匿名形状", score: 100 }
+  assertEq(showName(m), "对象名=小林")
+  assertEq(showName(extra), "对象名=匿名形状")
+
+  // 联合类型 + is 自动收窄
+  const r1: ApiResp = "hello"
+  const r2: ApiResp = ApiError { error: "未授权", code: 401 }
+  const r3: ApiResp = m
+  print(describeResp(r1))
+  print(describeResp(r2))
+  print(describeResp(r3))
+  assertEq(describeResp(r1), "文本:hello")
+  assertEq(describeResp(r2), "错误(401):未授权")
+  assertEq(describeResp(r3), "VIP-对象名=小林-age=26")
+
+  // ADT 枚举 + 守卫 match + 范围/多值 match
+  assertEq(describeRole(Role.Admin), "超级管理员")
+  assertEq(describeRole(Role.Editor(8)), "高级编辑(Lv.8)")
+  assertEq(describeRole(Role.Editor(2)), "普通编辑(Lv.2)")
+  assertEq(describeRole(Role.Guest), "访客")
+
+  assertEq(classifyHttp(201), "成功")
+  assertEq(classifyHttp(404), "客户端错误")
+  assertEq(classifyHttp(503), "服务端错误")
+  print("03_structural_union OK")
+}

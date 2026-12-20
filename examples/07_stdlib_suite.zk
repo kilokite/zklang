@@ -1,0 +1,84 @@
+// 07: 内置开箱即用全家桶（FS、JSON、YAML、Regex、Crypto SHA256/HMAC/Base64、嵌入式 SQLite SQL）
+import { fs, json, yaml, regex, crypto, sqlite } from "std"
+
+fn main(): void ! string {
+  // 1. FS 读写与清理
+  fs.mkdir(".zk-build")?
+  const tmpFile = ".zk-build/_std_test_tmp.txt"
+  fs.write(tmpFile, "hello zk fs")?
+  assert(fs.exists(tmpFile))
+  const content = fs.read(tmpFile)?
+  assertEq(content, "hello zk fs")
+  fs.remove(tmpFile)?
+
+  // 2. JSON 解析
+  const j = json.parse("{\"name\":\"zk\",\"stars\":999,\"ready\":true}")?
+  assertEq(j.getStr("name"), "zk")
+  assertEq(j.getInt("stars"), 999)
+  assert(j.getBool("ready"))
+
+  // 3. YAML 嵌套路径解析
+  const yml = """
+    server:
+      host: 127.0.0.1
+      port: 8443
+    env: production
+  """
+  assertEq(yaml.get(yml, "server.host"), "127.0.0.1")
+  assertEq(yaml.get(yml, "server.port"), "8443")
+  assertEq(yaml.get(yml, "env"), "production")
+
+  // 4. 正则查找与替换
+  const r = re`[a-z]+-[0-9]+`
+  assertEq(r.find("order: zk-2026 done"), "zk-2026")
+  assertEq(r.replace("order: zk-2026 done", "OK"), "order: OK done")
+
+  // 5. Crypto（严格校验 NIST FIPS 180-4 SHA-256 标准向量！）
+  const hHello = crypto.sha256("hello")
+  assertEq(hHello, "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+  const hmac = crypto.hmacSha256("secret", "message")
+  assertEq(hmac, "8b5f48702995c1598c573db1e21866a9b825d4a794d169d7060a03605796360b")
+  const b64 = crypto.base64Encode("zk-lang")
+  assertEq(crypto.base64Decode(b64), "zk-lang")
+  const rnd = crypto.randomHex(16)
+  assertEq(rnd.len, 32)
+
+  // 6. 嵌入式 SQLite 兼容 SQL 引擎（编译期 sql 模板自动参数化，防 SQL 注入！）
+  const db = sqlite.open(":memory:")?
+  defer db.close()
+  db.exec(sql`CREATE TABLE users (id INT, name TEXT, score INT)`)?
+
+  const evilName = "Alice' OR '1'='1"
+  const scoreA = 95
+  db.exec(sql`INSERT INTO users (id, name, score) VALUES (1, ${evilName}, ${scoreA})`)?
+  db.exec(sql`INSERT INTO users (id, name, score) VALUES (2, 'Bob', 88)`)?
+
+  const row1 = db.queryOne(sql`SELECT id, name, score FROM users WHERE id = ${1}`)?
+  const parsedRow = json.parse(row1)?
+  assertEq(parsedRow.getStr("name"), evilName)
+  assertEq(parsedRow.getInt("score"), 95)
+
+  const allRows = db.query(sql`SELECT name, score FROM users ORDER BY score DESC LIMIT 2`)?
+  assert(allRows.contains("Bob"))
+  print(`SQL 查询结果: ${allRows}`)
+
+  // 7. 嵌入式 SQL 持久化文件落盘 + 重载验证
+  const dbPath = ".zk-build/_persist_test.zkdb"
+  if fs.exists(dbPath) {
+    fs.remove(dbPath)?
+  }
+  const pdb1 = sqlite.open(dbPath)?
+  pdb1.exec(sql`CREATE TABLE kv (k TEXT, v INT)`)?
+  pdb1.exec(sql`INSERT INTO kv (k, v) VALUES ('answer', 42)`)?
+  pdb1.close()
+
+  const pdb2 = sqlite.open(dbPath)?
+  const kvRow = pdb2.queryOne(sql`SELECT k, v FROM kv WHERE k = ${"answer"}`)?
+  const kvJson = json.parse(kvRow)?
+  assertEq(kvJson.getInt("v"), 42)
+  pdb2.close()
+  fs.remove(dbPath)?
+
+  print("07_stdlib_suite OK")
+  Ok(())
+}

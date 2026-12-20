@@ -1,0 +1,2 @@
+@intent("格式化标题横幅")
+export pure fn banner(title: string): string => `=== ${title} ===`
